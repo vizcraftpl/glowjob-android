@@ -1,0 +1,14 @@
+GlowJob for Android
+Copyright 2026 Vizcraft.pl Jacek Jabłonowski
+
+Licensed under the Apache License, Version 2.0 (see LICENSE).
+
+This app includes third-party software under its own licences:
+  ONNX Runtime and its QNN execution provider (MIT)
+  Qualcomm AI Engine Direct (QNN) runtime libraries (Qualcomm licence, proprietary; not covered by the Apache
+    License - distributed only as part of this app)
+  Android Jetpack (AndroidX, Compose, WorkManager), Kotlin, kotlinx.coroutines (Apache-2.0)
+
+The AI models the app downloads or imports are not part of this source code and are not covered by the Apache
+License. Each has its own licence; the AI background models (IC-Light, Realistic Vision 5.1) come with the
+CreativeML OpenRAIL-M use restrictions. Details: app/src/main/assets/licenses/MODEL_NOTICES.txt.

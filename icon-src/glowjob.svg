@@ -1,0 +1,118 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 512 512" width="512" height="512">
+  <defs>
+    
+    <radialGradient id="bgGrad" cx="50%" cy="48%" r="60%">
+      <stop offset="0%" stop-color="#260a42" />
+      <stop offset="65%" stop-color="#130424" />
+      <stop offset="100%" stop-color="#090112" />
+    </radialGradient>
+
+    
+    <linearGradient id="neonGrad" x1="0%" y1="100%" x2="100%" y2="0%">
+      <stop offset="0%" stop-color="#8f2bff" />
+      <stop offset="50%" stop-color="#ff2ea6" />
+      <stop offset="100%" stop-color="#ffd15c" />
+    </linearGradient>
+
+    
+    <linearGradient id="lensRingGrad" x1="15%" y1="0%" x2="85%" y2="100%">
+      <stop offset="0%" stop-color="#ffe074" />
+      <stop offset="50%" stop-color="#ff2ea6" />
+      <stop offset="100%" stop-color="#9b30ff" />
+    </linearGradient>
+
+    
+    <radialGradient id="lensGlassGrad" cx="42%" cy="38%" r="60%">
+      <stop offset="0%" stop-color="#ffb3ec" stop-opacity="0.95" />
+      <stop offset="35%" stop-color="#e622a4" stop-opacity="0.85" />
+      <stop offset="75%" stop-color="#5a1287" stop-opacity="0.9" />
+      <stop offset="100%" stop-color="#1c0533" stop-opacity="1" />
+    </radialGradient>
+
+    
+    <radialGradient id="ambientGlow" cx="50%" cy="50%" r="50%">
+      <stop offset="0%" stop-color="#ff2ea6" stop-opacity="0.45" />
+      <stop offset="60%" stop-color="#8f2bff" stop-opacity="0.15" />
+      <stop offset="100%" stop-color="#8f2bff" stop-opacity="0" />
+    </radialGradient>
+
+    
+    <filter id="neonGlow" x="-25%" y="-25%" width="150%" height="150%">
+      <feGaussianBlur stdDeviation="6" result="blur1" />
+      <feGaussianBlur stdDeviation="2" result="blur2" />
+      <feMerge>
+        <feMergeNode in="blur1" />
+        <feMergeNode in="blur2" />
+        <feMergeNode in="SourceGraphic" />
+      </feMerge>
+    </filter>
+  </defs>
+
+  
+  <rect x="24" y="24" width="464" height="464" rx="112" ry="112" fill="url(#bgGrad)" stroke="url(#neonGrad)" stroke-width="10" filter="url(#neonGlow)" />
+
+  
+  <circle cx="272" cy="272" r="140" fill="url(#ambientGlow)" />
+
+  
+  <g filter="url(#neonGlow)" fill="none" stroke-linecap="round" stroke-linejoin="round">
+    
+    
+    <path d="M 140 188 L 140 176 C 140 170 145 166 151 166 L 171 166 C 177 166 182 170 182 176 L 182 188" stroke="url(#neonGrad)" stroke-width="8" />
+
+    
+    <path d="M 134 188
+             L 206 188
+             L 220 158 C 224 150 232 146 242 146
+             L 302 146 C 312 146 320 150 324 158
+             L 338 188
+             L 378 188 C 394 188 406 200 406 216
+             L 406 328 C 406 344 394 356 378 356
+             L 134 356 C 118 356 106 344 106 328
+             L 106 216 C 106 200 118 188 134 188 Z" stroke="url(#neonGrad)" stroke-width="9" fill="#18052c" fill-opacity="0.55" />
+
+    
+    <rect x="248" y="162" width="48" height="14" rx="7" stroke="#ffd15c" stroke-width="4.5" />
+
+    
+    <path d="M 164 212 L 164 334" stroke="#b94dff" stroke-width="5" opacity="0.85" />
+    <path d="M 126 238 L 126 324" stroke="#8f2bff" stroke-width="4.5" opacity="0.75" />
+    <circle cx="144" cy="214" r="7" stroke="#ff5ec4" stroke-width="4" />
+
+    
+    <g stroke="#ffd15c" stroke-width="5" opacity="0.9">
+      <line x1="272" y1="184" x2="272" y2="174" />
+      <line x1="336" y1="208" x2="346" y2="198" />
+      <line x1="362" y1="272" x2="374" y2="272" />
+      <line x1="336" y1="336" x2="346" y2="346" />
+      <line x1="272" y1="360" x2="272" y2="372" />
+      <line x1="208" y1="336" x2="198" y2="346" />
+      <line x1="182" y1="272" x2="172" y2="272" />
+      <line x1="208" y1="208" x2="198" y2="198" />
+    </g>
+
+    
+    <circle cx="272" cy="272" r="74" fill="#160429" stroke="url(#lensRingGrad)" stroke-width="10" />
+
+    
+    <circle cx="272" cy="272" r="54" fill="url(#lensGlassGrad)" stroke="#ff5ec4" stroke-width="4" />
+
+    
+    <circle cx="272" cy="272" r="30" fill="#1e0538" fill-opacity="0.55" stroke="#ffd15c" stroke-width="3.5" />
+
+    
+    <path d="M 244 252 A 34 34 0 0 1 286 238" stroke="#ffffff" stroke-width="5" opacity="0.85" />
+    <circle cx="254" cy="256" r="6" fill="#ffffff" stroke="none" opacity="0.9" />
+    <circle cx="294" cy="292" r="3.5" fill="#ffd15c" stroke="none" opacity="0.85" />
+  </g>
+
+  
+  <g filter="url(#neonGlow)" fill="#ffd15c">
+    
+    <path d="M 380 124 Q 382 142 400 144 Q 382 146 380 164 Q 378 146 360 144 Q 378 142 380 124 Z" />
+    
+    <path d="M 418 158 Q 419 169 430 170 Q 419 171 418 182 Q 417 171 406 170 Q 417 169 418 158 Z" fill="#ff5ec4" />
+    
+    <path d="M 390 368 Q 391 378 401 379 Q 391 380 390 390 Q 389 380 379 379 Q 389 378 390 368 Z" />
+  </g>
+</svg>
