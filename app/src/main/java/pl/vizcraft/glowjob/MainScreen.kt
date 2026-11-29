@@ -54,6 +54,19 @@ fun MainScreen(vm: AppState) {
     var viewer by remember { mutableStateOf<Bitmap?>(null) }
     var tab by remember { mutableStateOf(Tab.MODE) }   // start by choosing what to do
 
+    // first photo: say clearly that photos stay on the phone - before the picker opens, or right after a photo
+    // arrives another way (shared to GlowJob, "Open with")
+    var privacyNote by remember { mutableStateOf<(() -> Unit)?>(null) }
+    val pickPhoto = {
+        if (PrivacyNote.shown(ctx)) pick.launch(imageOnly) else privacyNote = { pick.launch(imageOnly) }
+    }
+    LaunchedEffect(vm.original != null) {
+        if (vm.original != null && !PrivacyNote.shown(ctx) && privacyNote == null) privacyNote = {}
+    }
+    privacyNote?.let { then ->
+        PrivacyNoteDialog { PrivacyNote.markShown(ctx); privacyNote = null; then() }
+    }
+
     val tabs = Tab.entries.filter {
         when (it) {
             Tab.LIGHT -> vm.mode.lighting
@@ -65,7 +78,7 @@ fun MainScreen(vm: AppState) {
 
     Column(Modifier.fillMaxSize()) {
         PhotoPane(vm, Modifier.weight(1f).fillMaxWidth().padding(horizontal = 8.dp),
-            onPick = { pick.launch(imageOnly) }, onOpen = { viewer = it },
+            onPick = pickPhoto, onOpen = { viewer = it },
             onShare = { action -> vm.shareableResult()?.let { ctx.startActivity(vm.intentFor(action, it)) } })
 
         if (vm.previews.size > 1) {
@@ -184,6 +197,31 @@ private fun PhotoPane(vm: AppState, modifier: Modifier, onPick: () -> Unit, onOp
             }
         }
     }
+}
+
+/** Shown once: photos - including the most private ones - are processed on the phone and never uploaded. */
+object PrivacyNote {
+    private fun prefs(ctx: android.content.Context) = ctx.getSharedPreferences("privacy", android.content.Context.MODE_PRIVATE)
+    fun shown(ctx: android.content.Context) = prefs(ctx).getBoolean("note_shown", false)
+    fun markShown(ctx: android.content.Context) = prefs(ctx).edit().putBoolean("note_shown", true).apply()
+}
+
+@Composable
+private fun PrivacyNoteDialog(onOk: () -> Unit) {
+    AlertDialog(
+        onDismissRequest = onOk,
+        containerColor = Panel,
+        title = { Text("Your photos stay on this phone", fontWeight = FontWeight.SemiBold) },
+        text = {
+            Column {
+                Text("Every photo - including private and intimate ones, nudes too - is processed right here on " +
+                    "your phone. Nothing is uploaded, nothing is sent anywhere, and no one else sees it.", fontSize = 14.sp)
+                Text("\nResults are saved only to Pictures/GlowJob on this phone. A photo leaves the phone only " +
+                    "if you share it yourself.", fontSize = 13.sp, color = Muted)
+            }
+        },
+        confirmButton = { TextButton(onClick = onOk) { Text("Got it", color = Glow.Gold) } },
+    )
 }
 
 @Composable
