@@ -26,7 +26,10 @@ data class Canvas(val w: Int, val h: Int, val batch: Int) {
  *  The APK is the same for all phones; which set is used is decided here from the phone's chip. */
 object Models {
     lateinit var dir: File
-    val env: OrtEnvironment by lazy { OrtEnvironment.getEnvironment() }
+    val env: OrtEnvironment by lazy {
+        // no usage telemetry (its auto-start provider is removed in AndroidManifest.xml too)
+        OrtEnvironment.getEnvironment().also { e -> try { e.setTelemetry(false) } catch (t: Throwable) {} }
+    }
     var npu: OrtEpDevice? = null
         private set
     var npuError: String = ""

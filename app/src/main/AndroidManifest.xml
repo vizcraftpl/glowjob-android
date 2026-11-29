@@ -56,5 +56,11 @@
             android:name="androidx.work.impl.foreground.SystemForegroundService"
             android:foregroundServiceType="dataSync"
             tools:node="merge" />
+        <!-- ONNX Runtime's usage telemetry starts itself through this provider. GlowJob sends nothing besides the
+             model download, so it is removed (it also fails to start with the QNN build's native library). -->
+        <provider
+            android:name="ai.onnxruntime.TelemetryInitializer"
+            android:authorities="${applicationId}.onnxruntime_telemetry_initializer"
+            tools:node="remove" />
     </application>
 </manifest>
