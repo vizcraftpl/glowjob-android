@@ -26,7 +26,8 @@ request them for your chip (a pre-filled GitHub issue, [label `npu-request`](htt
 
 ## Install
 
-1. Install `GlowJob.apk` (from this repository's Releases, or build it – below).
+1. On the phone, download the APK from the [latest release](https://github.com/vizcraftpl/glowjob-android/releases/latest)
+   and open it (allow installing from your browser if Android asks). Updates install over it and keep the models.
 2. Open GlowJob and agree to the model use terms.
 3. The AI models download by themselves over Wi-Fi (about 2.8 GB on NPU phones). The download continues in the
    background and resumes after a dropped connection; "Use mobile data too" in Setup allows mobile data.
@@ -66,6 +67,12 @@ On Windows, keep the SDK, Gradle home and the checkout on a path without non-ASC
 **Signing.** Without `signing/keystore.properties` both build types are signed with Android's standard debug key.
 Official builds use the GlowJob release key, which is not in this repository; an APK signed with a different key
 can't be installed over the official app (uninstall it first, which deletes its downloaded models).
+
+**Releases.** Every commit on `main` becomes a release: the version is `1.3.<commit count>`, and a git hook
+(`.githooks/post-commit` → `tools/release.ps1`) builds the signed APK on the build PC, pushes, and publishes
+release `v1.3.<count>` with `GlowJob-1.3.<count>.apk`. Enable the hook once per checkout with
+`git config core.hooksPath .githooks`; it skips itself without the release key, off `main`, or with
+`GLOWJOB_NO_RELEASE=1`.
 
 **Test hooks (debug builds only).** The app can be driven from adb, e.g.:
 

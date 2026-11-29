@@ -1,0 +1,8 @@
+#!/bin/sh
+# Every commit on main is published as a GitHub release with the signed APK (tools/release.ps1).
+# Enable once per checkout:  git config core.hooksPath .githooks      Skip once:  GLOWJOB_NO_RELEASE=1 git commit ...
+[ "$(git rev-parse --abbrev-ref HEAD)" = "main" ] || exit 0
+[ -n "$GLOWJOB_NO_RELEASE" ] && exit 0
+powershell.exe -NoProfile -ExecutionPolicy Bypass -File "$(git rev-parse --show-toplevel)/tools/release.ps1" ||
+    echo "release failed - the commit is fine; publish it later with: powershell -File tools/release.ps1"
+exit 0

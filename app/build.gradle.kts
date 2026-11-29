@@ -13,6 +13,15 @@ if (keyFile.exists()) {
     stream.close()
 }
 
+// number of commits up to HEAD (0 outside a git checkout, e.g. a source zip)
+val gitCommitCount: Int = try {
+    providers.exec {
+        commandLine("git", "rev-list", "--count", "HEAD")
+        workingDir = rootDir
+        isIgnoreExitValue = true
+    }.standardOutput.asText.get().trim().toIntOrNull() ?: 0
+} catch (e: Exception) { 0 }
+
 android {
     namespace = "pl.vizcraft.glowjob"
     compileSdk {
@@ -23,8 +32,9 @@ android {
         applicationId = "pl.vizcraft.glowjob"
         minSdk = 29
         targetSdk = 36
-        versionCode = 4
-        versionName = "1.3"
+        // version from git: every commit on main gets its own, rising version (and a release, tools/release.ps1)
+        versionCode = 100 + gitCommitCount
+        versionName = "1.3.$gitCommitCount"
         ndk { abiFilters += "arm64-v8a" }
     }
     // Release key: signing/glowjob.jks, passwords in signing/keystore.properties (not in git; keep both safe -
