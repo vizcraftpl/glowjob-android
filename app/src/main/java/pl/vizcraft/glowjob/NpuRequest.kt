@@ -42,14 +42,15 @@ object NpuRequest {
         val ram = ctx.getSystemService(ActivityManager::class.java)?.let { am ->
             ActivityManager.MemoryInfo().also { am.getMemoryInfo(it) }.totalMem
         }?.let { "%.0f GB".format(it / 1e9) } ?: "?"
-        val title = "NPU support for $soc (${Build.MANUFACTURER} ${Build.MODEL})"
+        val phone = phoneName()
+        val title = "NPU support for $soc ($phone)"
         val body = """
             |GlowJob runs in CPU mode on this phone because there are no NPU programs for its chip yet.
             |
             || | |
             ||---|---|
             || Chip | $soc (${if (Build.VERSION.SDK_INT >= 31) Build.SOC_MANUFACTURER else "?"}) |
-            || Phone | ${Build.MANUFACTURER} ${Build.MODEL} |
+            || Phone | $phone |
             || Android | ${Build.VERSION.RELEASE} (API ${Build.VERSION.SDK_INT}) |
             || RAM | $ram |
             || GlowJob | $version |
@@ -62,6 +63,10 @@ object NpuRequest {
             .appendQueryParameter("labels", LABEL)
             .build().toString()
     }
+
+    /** "motorola signature", "samsung SM-F741B": the maker only once (many models already start with it). */
+    fun phoneName(maker: String = Build.MANUFACTURER, model: String = Build.MODEL): String =
+        if (model.startsWith(maker, ignoreCase = true)) model else "$maker $model"
 
     fun open(ctx: Context) {
         markAsked(ctx)
