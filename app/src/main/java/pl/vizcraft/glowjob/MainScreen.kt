@@ -52,7 +52,7 @@ fun MainScreen(vm: AppState) {
     val pickBg = rememberLauncherForActivityResult(ActivityResultContracts.PickVisualMedia()) { it?.let(vm::setBackground) }
     val imageOnly = PickVisualMediaRequest(ActivityResultContracts.PickVisualMedia.ImageOnly)
     var viewer by remember { mutableStateOf<Bitmap?>(null) }
-    var tab by remember { mutableStateOf(Tab.LIGHT) }
+    var tab by remember { mutableStateOf(Tab.MODE) }   // start by choosing what to do
 
     val tabs = Tab.entries.filter {
         when (it) {
@@ -61,7 +61,7 @@ fun MainScreen(vm: AppState) {
             else -> true
         }
     }
-    if (tab !in tabs) tab = if (Tab.LIGHT in tabs) Tab.LIGHT else Tab.MODE
+    if (tab !in tabs) tab = Tab.MODE
 
     Column(Modifier.fillMaxSize()) {
         PhotoPane(vm, Modifier.weight(1f).fillMaxWidth().padding(horizontal = 8.dp),
@@ -265,47 +265,130 @@ private fun LightTab(vm: AppState) {
     }
 }
 
+/** Scene tiles: a colour pair per place, like the Light tab's look tiles. "" = no place (the look decides). */
+private val SCENE_TILES = listOf(
+    Triple("", "Auto", "#6b4d8f" to "#2a1248"),
+    Triple("rooftop terrace", "Rooftop", "#ffb36b" to "#3b2a5c"),
+    Triple("city street", "City street", "#7a8cff" to "#2b2340"),
+    Triple("sandy beach", "Beach", "#ffd98a" to "#3aa6c9"),
+    Triple("forest clearing", "Forest", "#7fd38a" to "#1f4a2a"),
+    Triple("mountain lake", "Mountain lake", "#9fd4ff" to "#2f5a73"),
+    Triple("park", "Park", "#b8e07a" to "#3d6b35"),
+    Triple("garden", "Garden", "#ff9ec4" to "#3d6b35"),
+    Triple("modern living room", "Living room", "#e8c9a8" to "#5a4636"),
+    Triple("bedroom", "Bedroom", "#ffb15e" to "#4a2e22"),
+    Triple("hotel room", "Hotel room", "#d9b38c" to "#3b2a22"),
+    Triple("cafe interior", "Café", "#c98b5a" to "#3b2418"),
+    Triple("industrial loft", "Loft", "#b0a49a" to "#3a3330"),
+    Triple("office", "Office", "#c9d3e0" to "#3a4250"),
+    Triple("gym", "Gym", "#ff6b6b" to "#2b2b33"),
+    Triple("plain grey studio backdrop", "Studio grey", "#c8c8c8" to "#555555"),
+)
+
 @Composable
 private fun SceneTab(vm: AppState, pickBg: () -> Unit) {
-    if (vm.bgPic == null) {
-        SceneField(vm)
-        Text("Prompt: ${vm.composePrompt()}", color = Muted, fontSize = 11.sp, modifier = Modifier.padding(top = 4.dp),
-            maxLines = 2, overflow = TextOverflow.Ellipsis)
+    // source: AI-generated scene or the user's own picture
+    Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+        SourceCard("AI scene", "Generated from a place", vm.bgPic == null, Modifier.weight(1f), !vm.running) {
+            vm.setBackground(null)
+        }
+        SourceCard("Your picture", if (vm.bgPic == null) "Pick from gallery" else vm.bgPicName, vm.bgPic != null,
+            Modifier.weight(1f), !vm.running, onClick = pickBg)
     }
-    Row(verticalAlignment = Alignment.CenterVertically, modifier = Modifier.padding(top = 6.dp)) {
-        OutlinedButton(onClick = pickBg, enabled = !vm.running) { Text(if (vm.bgPic == null) "🖼  Use my picture…" else "🖼  Change picture") }
-        if (vm.bgPic != null) {
-            Text(vm.bgPicName, fontSize = 12.sp, color = Muted, maxLines = 1, overflow = TextOverflow.Ellipsis,
-                modifier = Modifier.weight(1f).padding(horizontal = 8.dp))
-            TextButton(onClick = { vm.setBackground(null) }) { Text("✕") }
+    Spacer(Modifier.height(10.dp))
+
+    if (vm.bgPic != null) {
+        BackgroundThumb(vm)
+        return
+    }
+
+    // place
+    LazyRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+        items(SCENE_TILES) { (value, label, colours) ->
+            val look = Look(label, "", colours.first, colours.second, "")
+            LookTile(look, vm.scene.trim() == value) { vm.scene = value }
         }
     }
-    if (vm.bgPic != null) return
-    Row(verticalAlignment = Alignment.CenterVertically, modifier = Modifier.padding(top = 6.dp)) {
-        Text("Variation", fontSize = 13.sp, maxLines = 1, softWrap = false, modifier = Modifier.width(72.dp))
-        OutlinedTextField(vm.seed.toString(), { s -> s.toLongOrNull()?.let { vm.seed = it } }, singleLine = true,
-            keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number), modifier = Modifier.width(86.dp),
-            textStyle = LocalTextStyle.current.copy(fontSize = 14.sp))
-        TextButton(onClick = { vm.seed = (0..999_999).random().toLong() }, contentPadding = PaddingValues(horizontal = 4.dp),
-            modifier = Modifier.widthIn(min = 40.dp)) { Text("🎲") }
-        Spacer(Modifier.weight(1f))
-        Text("Detail", fontSize = 13.sp)
+    // own place: the field holds only what the user typed (a tile's place is shown by the tile)
+    val known = SCENE_TILES.any { it.first == vm.scene.trim() }
+    OutlinedTextField(if (known) "" else vm.scene, { vm.scene = it }, singleLine = true,
+        placeholder = { Text("Or describe a place…", fontSize = 13.sp) },
+        textStyle = LocalTextStyle.current.copy(fontSize = 14.sp),
+        modifier = Modifier.fillMaxWidth().padding(top = 6.dp))
+
+    // detail + variation
+    Row(verticalAlignment = Alignment.CenterVertically, modifier = Modifier.padding(top = 8.dp)) {
+        Text("Detail", fontSize = 13.sp, maxLines = 1, softWrap = false, modifier = Modifier.width(84.dp))
         // CPU mode: 512 only (768 on a phone CPU is too slow and too big for 6 GB phones)
-        for (d in if (Models.cpuMode) listOf(512) else listOf(512, 768)) {
-            val ok = if (Models.cpuMode) d == 512 && Models.available(Models.UNET_CPU)   // 768 on a phone CPU: too slow
+        for ((d, label) in if (Models.cpuMode) listOf(512 to "Fast") else listOf(512 to "Fast", 768 to "Fine")) {
+            val ok = if (Models.cpuMode) Models.available(Models.UNET_CPU)
                      else Models.CANVASES.any { maxOf(it.w, it.h) == d && Models.available(Models.unet(it)) }
-            FilterChip(vm.detail == d, { vm.detail = d }, enabled = ok, label = { Text("$d") },
-                modifier = Modifier.padding(start = 4.dp))
+            FilterChip(vm.detail == d, { vm.detail = d }, enabled = ok, label = { Text("$label · $d") },
+                modifier = Modifier.padding(end = 6.dp))
         }
     }
+    Row(verticalAlignment = Alignment.CenterVertically) {
+        Text("Variation", fontSize = 13.sp, maxLines = 1, softWrap = false, modifier = Modifier.width(84.dp))
+        Text("#${vm.seed}", fontSize = 13.sp, color = Muted, modifier = Modifier.padding(end = 6.dp))
+        FilterChip(false, { vm.seed = (0..999_999).random().toLong() }, label = { Text("New") })
+    }
+
+    // advanced
     var adv by remember { mutableStateOf(false) }
-    TextButton(onClick = { adv = !adv }, contentPadding = PaddingValues(0.dp)) { Text(if (adv) "Hide advanced" else "Advanced…") }
+    Row(Modifier.fillMaxWidth().padding(top = 4.dp).clickable { adv = !adv }.padding(vertical = 6.dp),
+        verticalAlignment = Alignment.CenterVertically) {
+        Text("Advanced", fontSize = 13.sp, fontWeight = FontWeight.Medium, modifier = Modifier.weight(1f))
+        Text(if (adv) "–" else "+", color = Glow.Gold, fontSize = 16.sp)
+    }
     if (adv) {
         LabeledSlider("Steps", vm.steps.toFloat(), 8f..30f, fmt = { "${it.roundToInt()}" }) { vm.steps = it.roundToInt() }
         LabeledSlider("Guidance", vm.cfg, 1f..7f) { vm.cfg = it }
+        OutlinedTextField(vm.seed.toString(), { s -> s.toLongOrNull()?.let { vm.seed = it } }, singleLine = true,
+            label = { Text("Variation number") }, keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number),
+            modifier = Modifier.fillMaxWidth())
         OutlinedTextField(vm.customPrompt, { vm.customPrompt = it }, label = { Text("Custom light prompt (optional)") },
             modifier = Modifier.fillMaxWidth())
         OutlinedTextField(vm.negative, { vm.negative = it }, label = { Text("Negative prompt") }, modifier = Modifier.fillMaxWidth())
+        Text("Prompt: ${vm.composePrompt()}", color = Muted, fontSize = 11.sp, modifier = Modifier.padding(top = 4.dp))
+    }
+}
+
+/** Selectable card in the Mode tab's style. */
+@Composable
+private fun SourceCard(title: String, sub: String, selected: Boolean, modifier: Modifier, enabled: Boolean, onClick: () -> Unit) {
+    Column(modifier.heightIn(min = 56.dp).clip(RoundedCornerShape(10.dp))
+        .background(if (selected) Glow.CardSel else Panel)
+        .then(if (selected) Modifier.border(1.5.dp, Glow.Neon, RoundedCornerShape(10.dp)) else Modifier)
+        .clickable(enabled = enabled, onClick = onClick)
+        .padding(horizontal = 10.dp, vertical = 6.dp)) {
+        Text(title, fontSize = 13.sp, fontWeight = FontWeight.SemiBold, maxLines = 1)
+        Text(sub, fontSize = 11.sp, color = if (selected) Glow.PinkSoft else Muted, maxLines = 1, overflow = TextOverflow.Ellipsis)
+    }
+}
+
+/** The chosen background picture, small, with what happens to it. */
+@Composable
+private fun BackgroundThumb(vm: AppState) {
+    val ctx = LocalContext.current
+    val uri = vm.bgPic
+    val thumb by produceState<Bitmap?>(null, uri) {
+        value = uri?.let { u -> kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.IO) {
+            try {
+                val o = android.graphics.BitmapFactory.Options().apply { inJustDecodeBounds = true }
+                ctx.contentResolver.openInputStream(u)?.use { android.graphics.BitmapFactory.decodeStream(it, null, o) }
+                o.inSampleSize = Integer.highestOneBit((maxOf(o.outWidth, o.outHeight) / 400).coerceAtLeast(1))
+                o.inJustDecodeBounds = false
+                ctx.contentResolver.openInputStream(u)?.use { android.graphics.BitmapFactory.decodeStream(it, null, o) }
+            } catch (e: Exception) { null }
+        } }
+    }
+    Row(verticalAlignment = Alignment.CenterVertically) {
+        Box(Modifier.size(width = 120.dp, height = 90.dp).clip(RoundedCornerShape(10.dp)).background(Glow.Deep)) {
+            thumb?.let { Image(it.asImageBitmap(), null, Modifier.fillMaxSize(), contentScale = ContentScale.Crop) }
+        }
+        Spacer(Modifier.width(12.dp))
+        Text(if (vm.mode == Mode.RELIGHT_BG) "Your subject goes in front of this picture, lit to match its light."
+             else "Your subject goes in front of this picture, as shot.", color = Muted, fontSize = 12.sp)
     }
 }
 

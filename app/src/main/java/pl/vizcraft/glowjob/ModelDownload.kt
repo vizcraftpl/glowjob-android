@@ -101,7 +101,7 @@ object ModelSource {
         val req = OneTimeWorkRequestBuilder<ModelDownloadWorker>()
             .setConstraints(Constraints.Builder()
                 .setRequiredNetworkType(if (mobileData) NetworkType.CONNECTED else NetworkType.UNMETERED).build())
-            .setInputData(workDataOf("url" to url(ctx), "with768" to with768))
+            .setInputData(workDataOf("with768" to with768))   // the address is looked up when the work runs
             .setBackoffCriteria(BackoffPolicy.EXPONENTIAL, 30, TimeUnit.SECONDS)
             .build()
         setDeclined(ctx, false)
@@ -122,7 +122,9 @@ class ModelDownloadWorker(ctx: Context, params: WorkerParameters) : CoroutineWor
 
     override suspend fun doWork(): Result {
         Models.init(applicationContext)
-        val url = inputData.getString("url").orEmpty()
+        // looked up now, not stored in the queued work: a download queued before an app update (or before a
+        // test address was removed) must use the current address
+        val url = ModelSource.url(applicationContext)
         if (url.isBlank()) return fail("No download address set in this build")
         val with768 = inputData.getBoolean("with768", false)
         nm.createNotificationChannel(NotificationChannel("models", "Model download", NotificationManager.IMPORTANCE_LOW))

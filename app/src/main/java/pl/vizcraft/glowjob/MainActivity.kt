@@ -121,6 +121,9 @@ fun App(vm: AppState) {
     var termsOk by remember { mutableStateOf(Terms.accepted(ctx)) }
     var showLicences by remember { mutableStateOf(false) }
     if (!termsOk && !showLicences) TermsDialog(onAgree = { Terms.accept(ctx); termsOk = true }, onLicences = { showLicences = true })
+    // Snapdragon without NPU programs: offer to request them on GitHub (once per chip; re-checked after downloads)
+    var askNpu by remember(vm.setupTick) { mutableStateOf(NpuRequest.shouldAsk(ctx)) }
+    if (termsOk && askNpu && !showLicences) NpuRequestDialog(ctx) { askNpu = false }
 
     Column(Modifier.fillMaxSize().systemBarsPadding().imePadding()) {
         Row(Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 2.dp), verticalAlignment = Alignment.CenterVertically) {
@@ -205,6 +208,12 @@ fun SetupScreen(vm: AppState, openLicences: () -> Unit, close: () -> Unit) {
             if (freed.isNotEmpty()) Text(freed, color = Muted, fontSize = 12.sp)
             Text("Free space deletes the original model files of everything already compiled (the NPU programs stay).",
                 color = Muted, fontSize = 12.sp, modifier = Modifier.padding(top = 4.dp))
+            if (NpuRequest.applies()) {
+                val ctx = androidx.compose.ui.platform.LocalContext.current
+                OutlinedButton(onClick = { NpuRequest.open(ctx) }, modifier = Modifier.padding(top = 12.dp)) {
+                    Text("Request NPU support for ${Models.soc} on GitHub")
+                }
+            }
             OutlinedButton(onClick = openLicences, modifier = Modifier.padding(top = 12.dp)) { Text("Licences & terms") }
             SectionTitle("Log")
             for (l in vm.log.takeLast(12)) Text(l, fontSize = 11.sp, color = Muted)
@@ -313,18 +322,6 @@ fun LightPicker(dir: String, colour: Color, onPick: (String) -> Unit) {
                     else Box(Modifier.size(6.dp).clip(RoundedCornerShape(3.dp)).background(Color(0x66FFFFFF)))
                 }
             }
-        }
-    }
-}
-
-@Composable
-fun SceneField(vm: AppState) {
-    var open by remember { mutableStateOf(false) }
-    Box {
-        OutlinedTextField(vm.scene, { vm.scene = it }, label = { Text("Scene (a place)") }, singleLine = true,
-            trailingIcon = { TextButton(onClick = { open = true }) { Text("▾") } }, modifier = Modifier.fillMaxWidth())
-        DropdownMenu(open, { open = false }) {
-            for (s in SCENES) DropdownMenuItem(text = { Text(s.ifEmpty { "(look's own scene)" }) }, onClick = { vm.scene = s; open = false })
         }
     }
 }

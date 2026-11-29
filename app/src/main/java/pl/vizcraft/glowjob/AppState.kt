@@ -58,11 +58,7 @@ val LIGHT_PHRASES = mapOf(
     "Club lights" to "purple and magenta club lights, colourful light haze",
     "Rim light" to "strong backlight, bright rim light outlining the subject",
 )
-
-// places only - the look owns the lighting
-val SCENES = listOf("", "bedroom", "sandy beach", "city street", "forest clearing", "modern living room", "rooftop terrace",
-    "plain grey studio backdrop", "cafe interior", "mountain lake", "park", "hotel room", "industrial loft", "gym",
-    "office", "garden")
+// scene places (the look owns the lighting): SCENE_TILES in MainScreen.kt
 
 /** Share of one image's time (0..1) that each stage covers, per mode (drives the overall bar). */
 private val GEN = mapOf("Reading image" to (0f to 0.02f), "Loading cut-out model" to (0.02f to 0.05f),
