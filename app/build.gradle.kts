@@ -27,10 +27,12 @@ android {
         versionName = "1.3"
         ndk { abiFilters += "arm64-v8a" }
     }
-    // Release key: signing/glowjob.jks, passwords in signing/keystore.properties (keep both safe -
-    // updates must be signed with the same key).
+    // Release key: signing/glowjob.jks, passwords in signing/keystore.properties (not in git; keep both safe -
+    // updates must be signed with the same key). Without them (a fresh clone) both build types use Android's
+    // standard debug key, so anyone can build and run the app.
+    val hasReleaseKey = keyFile.exists()
     signingConfigs {
-        create("release") {
+        if (hasReleaseKey) create("release") {
             storeFile = rootProject.file(keyProps.getProperty("storeFile", "signing/glowjob.jks"))
             storePassword = keyProps.getProperty("storePassword")
             keyAlias = keyProps.getProperty("keyAlias")
@@ -40,10 +42,10 @@ android {
     buildTypes {
         release {
             isMinifyEnabled = false
-            signingConfig = signingConfigs.getByName("release")
+            signingConfig = signingConfigs.getByName(if (hasReleaseKey) "release" else "debug")
         }
-        // same key as release: a debug build (adb test hooks) installs over the release app without losing its models
-        debug { signingConfig = signingConfigs.getByName("release") }
+        // with the release key, a debug build (adb test hooks) installs over the release app without losing its models
+        if (hasReleaseKey) debug { signingConfig = signingConfigs.getByName("release") }
     }
     buildFeatures { compose = true }
     // QNN's DSP libraries must exist as real files so the NPU loader (FastRPC) can find them
