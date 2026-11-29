@@ -83,7 +83,10 @@ object Manifest {
  *  Override for testing: put the URL into files/models_url.txt (only adb and the app itself can write there):
  *    adb shell "echo http://127.0.0.1:8765/manifest.json > /sdcard/Android/data/pl.vizcraft.glowjob/files/models_url.txt" */
 object ModelSource {
-    const val DEFAULT_URL = ""
+    /** Pinned to one upload (commit) of huggingface.co/vizcraft/glowjob-models, so later uploads never change what an
+     *  installed app version downloads. New models: upload, then put the new commit here in the next app release. */
+    const val DEFAULT_URL =
+        "https://huggingface.co/vizcraft/glowjob-models/resolve/05d93492d44e69f87115e073c6ccfd6ea5f06f1e/manifest.json"
     private fun prefs(ctx: Context) = ctx.getSharedPreferences("models", Context.MODE_PRIVATE)
     fun url(ctx: Context): String = try {
         File(ctx.getExternalFilesDir(null), "models_url.txt").takeIf { it.exists() }?.readText()?.trim()
