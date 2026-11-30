@@ -58,6 +58,11 @@ android {
         if (hasReleaseKey) debug { signingConfig = signingConfigs.getByName("release") }
     }
     buildFeatures { compose = true }
+    // colours, shapes, NeonButton, Wordmark: the GlowJob theme repo (git submodule theme/, generated from its
+    // tokens.json). Clone with --recursive, or run: git submodule update --init
+    val themeDir = rootProject.file("theme/compose")
+    check(themeDir.resolve("GlowTheme.kt").exists()) { "theme/ is empty: run  git submodule update --init" }
+    sourceSets["main"].kotlin.srcDir(themeDir)
     // QNN's DSP libraries must exist as real files so the NPU loader (FastRPC) can find them
     packaging { jniLibs { useLegacyPackaging = true } }
     compileOptions {

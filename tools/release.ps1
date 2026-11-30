@@ -32,6 +32,7 @@ $version = "1.3.$count"
 $tag = "v$version"
 $sha = (git rev-parse HEAD).Trim()
 Write-Host "release: building GlowJob $version ($($sha.Substring(0,7)))..." -ForegroundColor Cyan
+git submodule update --init --quiet   # theme/: the GlowJob theme at the commit this one points to
 & .\gradlew.bat assembleRelease --console=plain -q
 if ($LASTEXITCODE -ne 0) { throw "build failed" }
 $apk = Join-Path $root "app\build\outputs\apk\release\GlowJob-$version.apk"

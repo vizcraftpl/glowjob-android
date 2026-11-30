@@ -54,7 +54,17 @@ an installed version downloads. The models are exported and compiled by the scri
 
 ## Build
 
-Requirements: JDK 17, Android SDK (compile SDK 37.2), arm64 phone. Then:
+Requirements: JDK 17, Android SDK (compile SDK 37.2), arm64 phone.
+
+The colours, shapes, neon button and wordmark come from the [GlowJob theme](https://github.com/vizcraftpl/glowjob-theme)
+repository, a git submodule in `theme/` (its `compose/GlowTheme.kt` is compiled into the app). Clone with it:
+
+```
+git clone --recursive https://github.com/vizcraftpl/glowjob-android.git
+# or, in an existing clone:  git submodule update --init
+```
+
+To take a newer theme: `git -C theme pull origin main`, then commit the updated `theme` pointer. Then:
 
 ```
 gradlew assembleRelease        # or assembleDebug

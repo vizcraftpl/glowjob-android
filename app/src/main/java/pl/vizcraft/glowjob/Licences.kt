@@ -1,5 +1,7 @@
 package pl.vizcraft.glowjob
 
+import pl.vizcraft.glowjob.theme.Glow
+import pl.vizcraft.glowjob.theme.NeonButton
 import android.content.Context
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable

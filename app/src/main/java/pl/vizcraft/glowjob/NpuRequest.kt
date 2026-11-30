@@ -1,5 +1,6 @@
 package pl.vizcraft.glowjob
 
+import pl.vizcraft.glowjob.theme.Glow
 import android.app.ActivityManager
 import android.content.Context
 import android.content.Intent
