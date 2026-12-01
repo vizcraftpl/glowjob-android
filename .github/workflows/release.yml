@@ -1,0 +1,101 @@
+# Builds the APK on every PR and push. On main, publishes release v1.3.<commit count> with the signed
+# GlowJob-<version>.apk (same format as tools/release.ps1), unless that release already exists.
+# Needs repo secrets (Settings > Secrets and variables > Actions):
+#   ANDROID_KEYSTORE_BASE64   base64 of signing/glowjob.jks
+#   ANDROID_KEYSTORE_PASSWORD, ANDROID_KEY_ALIAS, ANDROID_KEY_PASSWORD   (from signing/keystore.properties)
+# Without them the APK is built (debug key) but nothing is published.
+name: Android release
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+concurrency:
+  group: release-${{ github.ref }}
+  cancel-in-progress: false
+
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    env:
+      GH_TOKEN: ${{ github.token }}
+      KEYSTORE_B64: ${{ secrets.ANDROID_KEYSTORE_BASE64 }}
+    steps:
+      - uses: actions/checkout@v5
+        with:
+          fetch-depth: 0          # the version is the commit count
+          submodules: true
+
+      - uses: actions/setup-java@v5
+        with:
+          distribution: temurin
+          java-version: "17"
+
+      - name: Android SDK licenses   # the runner's preinstalled SDK; Gradle fetches missing platforms itself
+        run: yes | "$ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager" --licenses > /dev/null || true
+
+      - uses: gradle/actions/setup-gradle@v4
+
+      - name: Version
+        id: v
+        run: |
+          version="1.3.$(git rev-list --count HEAD)"
+          echo "version=$version" >> "$GITHUB_OUTPUT"
+          publish=false
+          if [ "$GITHUB_REF" = "refs/heads/main" ] && [ "$GITHUB_EVENT_NAME" != "pull_request" ]; then
+            if [ -z "$KEYSTORE_B64" ]; then
+              echo "::warning::No ANDROID_KEYSTORE_BASE64 secret - building without publishing"
+            elif gh release view "v$version" >/dev/null 2>&1; then
+              echo "::notice::Release v$version already exists - skipping publish"
+            else
+              publish=true
+            fi
+          fi
+          echo "publish=$publish" >> "$GITHUB_OUTPUT"
+          echo "GlowJob $version, publish=$publish"
+
+      - name: Release key
+        if: steps.v.outputs.publish == 'true'
+        env:
+          STORE_PW: ${{ secrets.ANDROID_KEYSTORE_PASSWORD }}
+          KEY_ALIAS: ${{ secrets.ANDROID_KEY_ALIAS }}
+          KEY_PW: ${{ secrets.ANDROID_KEY_PASSWORD }}
+        run: |
+          mkdir -p signing
+          echo "$KEYSTORE_B64" | base64 -d > signing/glowjob.jks
+          printf 'storeFile=signing/glowjob.jks\nstorePassword=%s\nkeyAlias=%s\nkeyPassword=%s\n' \
+            "$STORE_PW" "$KEY_ALIAS" "$KEY_PW" > signing/keystore.properties
+
+      - name: Build
+        run: ./gradlew assembleRelease --console=plain
+
+      - name: Upload APK (artifact)
+        uses: actions/upload-artifact@v4
+        with:
+          name: GlowJob-${{ steps.v.outputs.version }}
+          path: app/build/outputs/apk/release/*.apk
+
+      - name: Publish release
+        if: steps.v.outputs.publish == 'true'
+        env:
+          VERSION: ${{ steps.v.outputs.version }}
+        run: |
+          apk="GlowJob-$VERSION.apk"
+          cp app/build/outputs/apk/release/app-release.apk "$apk"
+          subject="$(git log -1 --format=%s)"
+          body="$(git log -1 --format=%b | grep -v '^Co-Authored-By:' || true)"
+          {
+            printf '%s\n\n' "$subject"
+            [ -n "$(echo "$body" | tr -d '[:space:]')" ] && printf '%s\n\n' "$body"
+            printf '%s\n' "**Install:** download $apk below on your phone and open it (allow installing from this source if Android asks). The AI models download by themselves on first start; see the [user guide](https://github.com/vizcraftpl/glowjob-android/blob/main/docs/USER_GUIDE.md)."
+          } > notes.md
+          gh release create "v$VERSION" "$apk" --target "$GITHUB_SHA" --title "GlowJob $VERSION" --notes-file notes.md --latest
+
+      - name: Remove release key
+        if: always()
+        run: rm -rf signing
