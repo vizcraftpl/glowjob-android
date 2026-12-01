@@ -19,11 +19,14 @@ enum class Mode(val key: String, val label: String, val desc: String, val suffix
     REMOVE_BG("remove_bg", "Remove background", "Transparent PNG cut-out", "_cutout"),
     REMOVE_BG_UP("remove_bg_up", "Remove background + upscale", "Transparent PNG, upscaled on the NPU", "_cutout_up"),
     ENHANCE("enhance", "Upscale only", "Real-ESRGAN on the NPU", "_enhanced"),
+    PORTRAIT("portrait", "Portrait", "Lens blur that grows with distance, round bokeh, subject sharp", "_portrait"),
+    MOTION("motion", "Motion blur", "Panning streaks or a zoom burst behind a sharp subject", "_motion"),
     DENOISE("denoise", "Denoise", "Removes camera noise (NAFNet on the NPU)", "_denoised"),
     LOWLIGHT("lowlight", "Low-light fix", "Brightens a dark photo, then removes the noise that brings out", "_brightened");
 
     val lighting get() = this == RELIGHT || this == NEW_BG || this == RELIGHT_BG
     val usesBackground get() = this == NEW_BG || this == RELIGHT_BG
+    val effect get() = this == PORTRAIT || this == MOTION
     val usesUpscale get() = this == NEW_BG || this == RELIGHT_BG || this == ENHANCE || this == REMOVE_BG_UP
     val restore get() = this == DENOISE || this == LOWLIGHT
 }
@@ -44,6 +47,10 @@ data class Params(
     val bgImage: Uri? = null,
     val subjectLight: String = "virtual",
     val maxOutput: Int = 4096,
+    val effectStrength: Float = 0.6f,
+    val bokeh: Float = 0.5f,
+    val motionAngle: Float = 0f,
+    val motionStyle: String = "pan",
 )
 
 class Output(val bitmap: Bitmap, val transparent: Boolean)
@@ -71,7 +78,7 @@ object Pipeline {
         masks[key]?.let { Job.report("Cutting out subject", detail = "cached"); return it }
         Job.report("Loading cut-out model", detail = if (Models.loaded(Models.BIREFNET)) "" else "BiRefNet, ~5 s")
         // one big model in memory at a time: NPU programs (UNet ~1.7 GB) and the text encoder go first
-        Models.releaseWhere { it != Models.BIREFNET && it != Models.DEPTH }
+        Models.releaseWhere { it != Models.BIREFNET && it != Models.DEPTH && it != Models.DEPTH_NPU }
         System.gc()
         android.util.Log.d("GlowJobMem", "released others | rss ${Job.rssMb()} MB")
         val s = Models.cpu(Models.BIREFNET)
@@ -103,22 +110,37 @@ object Pipeline {
         return m
     }
 
-    /** Relative depth (Depth Anything V2 Small, CPU), 0..1, larger = closer. */
+    /** Relative depth (Depth Anything V2 Small: NPU, else CPU), 0..1, larger = closer. */
     fun depthFor(key: String, img: Bitmap): FImg {
         depths[key]?.let { return it }
-        Job.report("Estimating depth", detail = "Depth Anything V2")
-        val s = Models.cpu(Models.DEPTH)
-        val k = 518f / max(img.width, img.height)
-        val dw = max(14, (img.width * k / 14).roundToInt() * 14); val dh = max(14, (img.height * k / 14).roundToInt() * 14)
+        if (!Models.cpuMode && !Models.loaded(Models.DEPTH_NPU) && !Models.compiled(Models.DEPTH_NPU))
+            Job.report("Estimating depth", detail = "preparing it for the NPU, first time only (~1 min)")
+        val npu = Models.depthNpu()
+        Job.report("Estimating depth", detail = "Depth Anything V2 · ${if (npu != null) "NPU" else "CPU"}")
+        val s = npu ?: Models.cpu(Models.DEPTH)
+        val S = Models.DEPTH_SIDE
+        val k = S.toFloat() / max(img.width, img.height)
+        // NPU: fixed 518x518, long side fits, the short one is padded with edge pixels (cropped off after).
+        // CPU: any size, long side 518, both sides multiples of 14.
+        val dw = if (npu != null) min(S, max(1, (img.width * k).roundToInt())) else max(14, (img.width * k / 14).roundToInt() * 14)
+        val dh = if (npu != null) min(S, max(1, (img.height * k).roundToInt())) else max(14, (img.height * k / 14).roundToInt() * 14)
+        val iw = if (npu != null) S else dw; val ih = if (npu != null) S else dh
+        val left = (iw - dw) / 2; val top = (ih - dh) / 2
         val x = FImg.fromBitmap(img.scaledTo(dw, dh))
         val mean = floatArrayOf(0.485f, 0.456f, 0.406f); val std = floatArrayOf(0.229f, 0.224f, 0.225f)
-        val plane = dw * dh
+        val plane = iw * ih
         val chw = FloatArray(3 * plane)
-        for (i in 0 until plane) for (c in 0..2) chw[c * plane + i] = (x.d[i * 3 + c] / 255f - mean[c]) / std[c]
-        val t = Models.f32(chw, 1, 3, dh.toLong(), dw.toLong())
-        val d = try {
-            s.run(mapOf("pixel_values" to t)).use { Models.floats(it.get(0) as ai.onnxruntime.OnnxTensor) }
-        } finally { t.close() }
+        for (yy in 0 until ih) {
+            val sy = (yy - top).coerceIn(0, dh - 1)
+            for (xx in 0 until iw) {
+                val si = sy * dw + (xx - left).coerceIn(0, dw - 1)
+                val o = yy * iw + xx
+                for (c in 0..2) chw[c * plane + o] = (x.d[si * 3 + c] / 255f - mean[c]) / std[c]
+            }
+        }
+        val full = Models.run(s, mapOf("pixel_values" to (chw to longArrayOf(1, 3, ih.toLong(), iw.toLong()))))
+        val d = FloatArray(dw * dh)
+        for (yy in 0 until dh) System.arraycopy(full, (yy + top) * iw + left, d, yy * dw, dw)
         val lo = d.min(); val hi = d.max()
         for (i in d.indices) d[i] = (d[i] - lo) / (hi - lo + 1e-6f)
         val r = FImg(dw, dh, 1, d)
@@ -222,6 +244,17 @@ object Pipeline {
         return Compositing.compositeClean(subject, orig, bg, mask, cleanPlate = true)
     }
 
+    // ----------------------------------------------------------------------- camera effects
+    private fun renderEffect(key: String, orig: Bitmap, mask: FImg, p: Params): Bitmap =
+        if (p.mode == Mode.PORTRAIT) {
+            val depth = depthFor(key, orig)
+            Job.report("Lens blur", detail = "portrait")
+            Effects.portrait(orig, mask, depth, p.effectStrength, p.bokeh)
+        } else {
+            Job.report("Motion blur", detail = p.motionStyle)
+            Effects.motion(orig, mask, p.effectStrength, p.motionAngle, p.motionStyle)
+        }
+
     private fun inputKey(uri: Uri, b: Bitmap) = "$uri@${b.width}x${b.height}"
 
     /** Runs one photo through the chosen mode. */
@@ -248,6 +281,7 @@ object Pipeline {
                 Job.report("Scaling mask")
                 Output(Compositing.withAlpha(up, mask), true)
             }
+            Mode.PORTRAIT, Mode.MOTION -> Output(renderEffect(key, orig, mask, p), false)
             else -> {
                 val img = renderLighting(ctx, key, orig, mask, p, p.steps, upscaleBg = true)
                 if (p.mode == Mode.RELIGHT && alpha != null) Output(Compositing.withAlpha(img, mask), true)
@@ -256,7 +290,7 @@ object Pipeline {
         }
     }
 
-    /** Fast look-ahead for the lighting modes on a <= 1024 px copy. Relight and own-picture modes are
+    /** Fast look-ahead for the lighting and effect modes on a <= 1024 px copy. Relight and own-picture modes are
      *  deterministic, so they render one image; generated backgrounds use one image per seed (10 steps). */
     fun previews(ctx: Context, input: Uri, p: Params, seeds: List<Long>): List<Bitmap> {
         Job.report("Reading image")
@@ -265,6 +299,7 @@ object Pipeline {
         val key = inputKey(input, orig)
         val mask = alpha?.let { val (mw, mh) = Compositing.workSize(orig.width, orig.height); it.resize(mw, mh) }
             ?: maskFor(key, orig)
+        if (p.mode.effect) return listOf(renderEffect(key, orig, mask, p))
         val list = if (p.mode == Mode.RELIGHT || p.bgImage != null) seeds.take(1) else seeds
         return list.mapIndexed { i, seed ->
             Job.report("Preview", i, list.size, "variation $seed")

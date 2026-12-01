@@ -201,6 +201,7 @@ object IcLight {
         // unet programs of other canvases would only take NPU memory
         Models.releaseWhere { it.startsWith("unet_npu/") && it != unetName }
         Models.release(Models.DEPTH)
+        Models.release(Models.DEPTH_NPU)
         System.gc()
         Job.report("Loading IC-Light", detail = c.label + if (!Models.loaded(unetName)) (if (cpu) " · CPU" else " (first use: ~10 s)") else "")
         val unet = if (cpu) Models.cpu(unetName) else Models.npuSession(unetName)
