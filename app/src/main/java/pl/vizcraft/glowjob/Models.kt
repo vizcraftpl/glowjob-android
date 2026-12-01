@@ -36,6 +36,9 @@ object Models {
         private set
 
     const val BIREFNET = "birefnet-general-lite-dc.onnx"  // lite + native DeformConv: 1.6 GB peak instead of ~6 GB
+    /** The same cut-out with DeformConv rewritten as GridSample + 1x1 convs: runs on the NPU
+     *  (program npu/<SoC>/birefnet-general-lite-npu.npu_ctx*). BIREFNET stays as the CPU fallback. */
+    const val BIREFNET_NPU = "birefnet-general-lite-npu.onnx"
     const val DEPTH = "depth.onnx"
     const val DEPTH_NPU = "depth_npu_518.onnx"                 // NPU program name (npu/<SoC>/depth_npu_518.npu_ctx*)
     const val DEPTH_SIDE = 518                                 // its fixed input: 518x518 (37 x 14 px patches)

@@ -75,9 +75,58 @@ object Pipeline {
     }
 
     // ----------------------------------------------------------------------- models
-    /** Subject mask (BiRefNet on the CPU), 0..1 at <= 1024 px with the photo's aspect, cached per photo. */
+    /** Subject mask (BiRefNet: NPU program if this chip has one, else the CPU), 0..1 at <= 1024 px with the
+     *  photo's aspect, cached per photo. */
     fun maskFor(key: String, img: Bitmap): FImg {
         masks[key]?.let { Job.report("Cutting out subject", detail = "cached"); return it }
+        val inp = FImg.fromBitmap(img.scaledTo(1024, 1024))
+        val mean = floatArrayOf(0.485f, 0.456f, 0.406f); val std = floatArrayOf(0.229f, 0.224f, 0.225f)
+        val plane = 1024 * 1024
+        val chw = FloatArray(3 * plane)
+        for (i in 0 until plane) for (c in 0..2) chw[c * plane + i] = (inp.d[i * 3 + c] / 255f - mean[c]) / std[c]
+        val pred = (if (npuCutout) try { cutoutNpu(chw) } catch (t: Throwable) {
+            // the NPU program failed to load or run: CPU from now on (this app run)
+            Job.log("Cut-out on the NPU failed, using the CPU: ${t.message}")
+            npuCutoutFailed = true
+            Models.release(Models.BIREFNET_NPU)
+            null
+        } else null) ?: cutoutCpu(chw)
+        var lo = Float.MAX_VALUE; var hi = -Float.MAX_VALUE
+        for (v in pred) { lo = min(lo, v); hi = max(hi, v) }
+        if (lo < 0f || hi > 1f) {
+            for (i in pred.indices) pred[i] = (1f / (1f + exp(-pred[i].coerceIn(-20f, 20f).toDouble()))).toFloat()
+            lo = pred.min(); hi = pred.max()
+        }
+        for (i in pred.indices) pred[i] = (pred[i] - lo) / (hi - lo + 1e-8f)
+        val (mw, mh) = Compositing.workSize(img.width, img.height)
+        val m = FImg(1024, 1024, 1, pred).resize(mw, mh)
+        if (masks.size > 20) masks.remove(masks.keys.first())
+        masks[key] = m
+        return m
+    }
+
+    private var npuCutoutFailed = false
+
+    /** This phone has a usable NPU and the compiled cut-out program for its chip. */
+    val npuCutout: Boolean get() = !npuCutoutFailed && !Models.cpuMode && Models.compiled(Models.BIREFNET_NPU)
+
+    private fun runCutout(s: ai.onnxruntime.OrtSession, chw: FloatArray): FloatArray {
+        val name = s.inputNames.first()
+        val t = if (Models.inputIsHalf(s, name)) Models.f16(chw, 1, 3, 1024, 1024) else Models.f32(chw, 1, 3, 1024, 1024)
+        return try {
+            s.run(mapOf(name to t)).use { r -> Models.floats(r.get(r.size() - 1) as ai.onnxruntime.OnnxTensor) }
+        } finally { t.close() }
+    }
+
+    private fun cutoutNpu(chw: FloatArray): FloatArray {
+        // the NPU program is small (~0.2 GB) and loads in well under a second: kept loaded next to IC-Light
+        Job.report("Loading cut-out model", detail = if (Models.loaded(Models.BIREFNET_NPU)) "" else "BiRefNet, NPU")
+        val s = Models.npuSession(Models.BIREFNET_NPU)
+        Job.report("Cutting out subject", detail = "BiRefNet on the NPU")
+        return runCutout(s, chw)
+    }
+
+    private fun cutoutCpu(chw: FloatArray): FloatArray {
         Job.report("Loading cut-out model", detail = if (Models.loaded(Models.BIREFNET)) "" else "BiRefNet, ~5 s")
         // one big model in memory at a time: NPU programs (UNet ~1.7 GB) and the text encoder go first
         Models.releaseWhere { it != Models.BIREFNET && it != Models.DEPTH && it != Models.DEPTH_NPU }
@@ -86,30 +135,10 @@ object Pipeline {
         val s = Models.cpu(Models.BIREFNET)
         android.util.Log.d("GlowJobMem", "birefnet loaded | rss ${Job.rssMb()} MB")
         Job.report("Cutting out subject", detail = "BiRefNet on ${Runtime.getRuntime().availableProcessors()} CPU cores")
-        val inp = FImg.fromBitmap(img.scaledTo(1024, 1024))
-        val mean = floatArrayOf(0.485f, 0.456f, 0.406f); val std = floatArrayOf(0.229f, 0.224f, 0.225f)
-        val plane = 1024 * 1024
-        val chw = FloatArray(3 * plane)
-        for (i in 0 until plane) for (c in 0..2) chw[c * plane + i] = (inp.d[i * 3 + c] / 255f - mean[c]) / std[c]
-        val name = s.inputNames.first()
-        val t = Models.f32(chw, 1, 3, 1024, 1024)
-        val pred = try {
-            s.run(mapOf(name to t)).use { r -> Models.floats(r.get(r.size() - 1) as ai.onnxruntime.OnnxTensor) }
-        } finally { t.close() }
-        var lo = Float.MAX_VALUE; var hi = -Float.MAX_VALUE
-        for (v in pred) { lo = min(lo, v); hi = max(hi, v) }
-        if (lo < 0f || hi > 1f) {
-            for (i in pred.indices) pred[i] = (1f / (1f + exp(-pred[i].coerceIn(-20f, 20f).toDouble()))).toFloat()
-            lo = pred.min(); hi = pred.max()
-        }
-        for (i in pred.indices) pred[i] = (pred[i] - lo) / (hi - lo + 1e-8f)
+        val pred = runCutout(s, chw)
         // the cut-out model is ~1 GB; masks are cached, so free it for the big NPU models
         Models.release(Models.BIREFNET)
-        val (mw, mh) = Compositing.workSize(img.width, img.height)
-        val m = FImg(1024, 1024, 1, pred).resize(mw, mh)
-        if (masks.size > 20) masks.remove(masks.keys.first())
-        masks[key] = m
-        return m
+        return pred
     }
 
     /** Relative depth (Depth Anything V2 Small: NPU, else CPU), 0..1, larger = closer. */
