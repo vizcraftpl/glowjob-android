@@ -243,6 +243,8 @@ private val MODE_CARD = mapOf(
     Mode.REMOVE_BG to ("Cut-out" to "Transparent PNG"),
     Mode.REMOVE_BG_UP to ("Cut-out + upscale" to "Transparent, 2-4× bigger"),
     Mode.ENHANCE to ("Upscale" to "2-4× bigger, sharper"),
+    Mode.DENOISE to ("Denoise" to "Clean, grain-free photo"),
+    Mode.LOWLIGHT to ("Low-light fix" to "Brighter, still clean"),
 )
 
 @Composable

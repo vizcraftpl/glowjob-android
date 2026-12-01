@@ -18,11 +18,14 @@ enum class Mode(val key: String, val label: String, val desc: String, val suffix
     RELIGHT_BG("relight_bg", "Relight + new background", "Generated scene, subject relit to match it", "_relit_newbg"),
     REMOVE_BG("remove_bg", "Remove background", "Transparent PNG cut-out", "_cutout"),
     REMOVE_BG_UP("remove_bg_up", "Remove background + upscale", "Transparent PNG, upscaled on the NPU", "_cutout_up"),
-    ENHANCE("enhance", "Upscale only", "Real-ESRGAN on the NPU", "_enhanced");
+    ENHANCE("enhance", "Upscale only", "Real-ESRGAN on the NPU", "_enhanced"),
+    DENOISE("denoise", "Denoise", "Removes camera noise (NAFNet on the NPU)", "_denoised"),
+    LOWLIGHT("lowlight", "Low-light fix", "Brightens a dark photo, then removes the noise that brings out", "_brightened");
 
     val lighting get() = this == RELIGHT || this == NEW_BG || this == RELIGHT_BG
     val usesBackground get() = this == NEW_BG || this == RELIGHT_BG
     val usesUpscale get() = this == NEW_BG || this == RELIGHT_BG || this == ENHANCE || this == REMOVE_BG_UP
+    val restore get() = this == DENOISE || this == LOWLIGHT
 }
 
 data class Params(
@@ -230,6 +233,10 @@ object Pipeline {
         if (p.mode == Mode.ENHANCE) {
             val up = upscale(orig, max(2, p.scale))
             return if (alpha != null) Output(Compositing.withAlpha(up, alpha), true) else Output(up, false)
+        }
+        if (p.mode.restore) {
+            val out = if (p.mode == Mode.DENOISE) Restore.denoise(orig) else Restore.lowlight(orig)
+            return if (alpha != null) Output(Compositing.withAlpha(out, alpha), true) else Output(out, false)
         }
         val mask = alpha?.let { val (mw, mh) = Compositing.workSize(orig.width, orig.height); it.resize(mw, mh) }
             ?: maskFor(key, orig)
