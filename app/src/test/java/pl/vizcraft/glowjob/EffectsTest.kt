@@ -39,14 +39,21 @@ class EffectsTest {
     fun tiltFollowsDepth() {
         val w = 100; val h = 100
         val depth = FloatArray(w * h) { 0.5f }
-        for (y in 45 until 55) for (x in 0 until 10) depth[y * w + x] = 0.95f   // something small and much closer in the band
+        for (y in 30 until 36) for (x in 0 until 10) depth[y * w + x] = 0.95f   // much closer, just above the band
         val m = Effects.tiltBlurMap(w, h, 0.5f, depth)
         assertEquals(0f, m[50 * w + 75], 0f)
-        assertTrue(m[50 * w + 5] > 0.5f && m[2 * w + 75] > 0.5f)
         // same numbers as effects.tilt_blur_map
         assertEquals(0.5059629f, m[20 * w + 50], 1e-4f)
-        assertEquals(1f, m[50 * w + 5], 1e-4f)
-        assertEquals(0.0290806f, m[40 * w + 5], 1e-4f)
+        assertEquals(0.93549323f, m[33 * w + 5], 1e-4f)
+        assertEquals(0.1649385f, m[33 * w + 75], 1e-4f)
+    }
+
+    @Test
+    fun tiltBandStaysSharpOnAFrameFillingSubject() {
+        val w = 100; val h = 100
+        val depth = FloatArray(w * h) { 0.2f + 0.8f * (it % w) / (w - 1) }      // depth varies across the band
+        val m = Effects.tiltBlurMap(w, h, 0.6f, depth)
+        for (y in 53 until 67) for (x in 0 until w) assertEquals(0f, m[y * w + x], 0f)
     }
 
     @Test

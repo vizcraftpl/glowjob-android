@@ -277,7 +277,7 @@ object Effects {
 
     // ----------------------------------------------------------------------- tilt-shift
     /** Blur amount 0..1 per pixel (w x h): 0 in a sharp band around focusY (0 = top, 1 = bottom), growing with the
-     *  distance from the band and, with a depth map, with the depth difference to what is in the band. */
+     *  distance from the band and, past the band, with the depth difference to what is in the band. */
     fun tiltBlurMap(w: Int, h: Int, focusY: Float, depth: FloatArray?): FloatArray {
         val fy = focusY.coerceIn(0f, 1f)
         var fd = 0f; var spread = 1f
@@ -296,8 +296,10 @@ object Effects {
         }
         return FloatArray(w * h) {
             val y = it / w
-            var v = ((kotlin.math.abs((y + 0.5f) / h - fy) - 0.07f) / 0.38f).coerceIn(0f, 1f)
-            if (depth != null) v = max(v, (kotlin.math.abs(depth[it] - fd) / spread).coerceIn(0f, 1f))
+            val off = max(0f, kotlin.math.abs((y + 0.5f) / h - fy) - 0.07f)   // distance past the band's edge
+            var v = (off / 0.38f).coerceIn(0f, 1f)
+            // the depth term only starts past the band (fully 0.1 beyond it): the band itself always stays sharp
+            if (depth != null) v = max(v, (kotlin.math.abs(depth[it] - fd) / spread).coerceIn(0f, 1f) * (off / 0.1f).coerceIn(0f, 1f))
             v.pow(1.3f)
         }
     }
