@@ -31,6 +31,14 @@ The photo is at the top, the settings in four tabs below, the actions at the bot
 | **Upscale** | The whole photo 2–4× bigger and sharper. |
 | **Portrait** | Background blur that grows with distance, round bokeh; subject sharp. **Effect** tab: Strength, Bokeh. |
 | **Motion blur** | Pan (streaks in one direction) or Zoom burst behind a sharp subject. **Effect** tab: Strength, Style, Direction. |
+| **Eraser** | Paint over things you don't want; the AI fills the gap. |
+
+### Brush (Eraser)
+
+Paint with one finger over what should go (a person in the back, a bin, a wire), with a little margin. **Brush**
+sets the size, **Un-paint** takes paint away, **Undo** and **Clear** do what they say. Tap **Erase**: only the
+painted area changes, every other pixel stays as shot. To remove more, tap **⤷ Edit result** and paint again.
+The eraser runs on the Hexagon NPU on phones with NPU programs, otherwise on the CPU (a second or two).
 
 ### Light
 

@@ -22,7 +22,8 @@ enum class Mode(val key: String, val label: String, val desc: String, val suffix
     PORTRAIT("portrait", "Portrait", "Lens blur that grows with distance, round bokeh, subject sharp", "_portrait"),
     MOTION("motion", "Motion blur", "Panning streaks or a zoom burst behind a sharp subject", "_motion"),
     DENOISE("denoise", "Denoise", "Removes camera noise (NAFNet on the NPU)", "_denoised"),
-    LOWLIGHT("lowlight", "Low-light fix", "Brightens a dark photo, then removes the noise that brings out", "_brightened");
+    LOWLIGHT("lowlight", "Low-light fix", "Brightens a dark photo, then removes the noise that brings out", "_brightened"),
+    ERASE("erase", "Object eraser", "Paint over things you don't want; the AI fills the gap", "_erased");
 
     val lighting get() = this == RELIGHT || this == NEW_BG || this == RELIGHT_BG
     val usesBackground get() = this == NEW_BG || this == RELIGHT_BG
@@ -47,6 +48,7 @@ data class Params(
     val bgImage: Uri? = null,
     val subjectLight: String = "virtual",
     val maxOutput: Int = 4096,
+    val strokes: List<Stroke> = emptyList(),   // Object eraser: what to remove
     val effectStrength: Float = 0.6f,
     val bokeh: Float = 0.5f,
     val motionAngle: Float = 0f,
@@ -263,6 +265,10 @@ object Pipeline {
         val orig = load(ctx, input, p.maxOutput)
         val alpha = FImg.alphaOf(orig)
         val key = inputKey(input, orig)
+        if (p.mode == Mode.ERASE) {   // transparent photos stay transparent
+            val out = Eraser.erase(orig, p.strokes)
+            return if (alpha != null) Output(Compositing.withAlpha(out, alpha), true) else Output(out, false)
+        }
         if (p.mode == Mode.ENHANCE) {
             val up = upscale(orig, max(2, p.scale))
             return if (alpha != null) Output(Compositing.withAlpha(up, alpha), true) else Output(up, false)
