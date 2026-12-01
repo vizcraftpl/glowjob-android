@@ -98,6 +98,8 @@ private val CPU_ITEMS: List<SetupItem> = listOf(
 
 private val NPU_ITEMS: List<SetupItem> = buildList {
     add(SetupItem("Cut-out (BiRefNet, CPU)", Models.BIREFNET, false))
+    // optional: phones whose model pack predates it keep cutting out on the CPU
+    add(SetupItem("Cut-out (BiRefNet, NPU)", Models.BIREFNET_NPU, true, optional = true))
     add(SetupItem("Depth (Depth Anything V2, CPU)", Models.DEPTH, false))
     add(SetupItem("Text encoder (CLIP, CPU)", Models.TEXT, false))
     add(SetupItem("Tokenizer", Models.VOCAB, false)); add(SetupItem("Tokenizer", Models.MERGES, false))
@@ -393,7 +395,7 @@ class AppState(app: Application) : AndroidViewModel(app) {
 
     // ----------------------------------------------------------------------- setup
     fun compileAll(includeOptional: Boolean) {
-        val cand = SETUP_ITEMS.filter { it.npu && (includeOptional || !it.optional) && Models.present(it.file) && !Models.compiled(it.file) }
+        val cand = SETUP_ITEMS.filter { it.npu && (includeOptional || !it.optional || it.file == Models.BIREFNET_NPU) && Models.present(it.file) && !Models.compiled(it.file) }
         // the 1.7 GB UNet needs more memory to compile than a phone has: it is compiled on the PC (compile_for_phone.py)
         val (big, todo) = cand.partition { it.file.startsWith("unet_npu/") }
         big.forEach { log.add("${it.file}: too big to compile on the phone - run compile_for_phone.py + push_models.ps1 on the PC") }
