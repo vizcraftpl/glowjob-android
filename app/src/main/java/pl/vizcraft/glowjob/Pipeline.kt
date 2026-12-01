@@ -75,7 +75,7 @@ object Pipeline {
         masks[key]?.let { Job.report("Cutting out subject", detail = "cached"); return it }
         Job.report("Loading cut-out model", detail = if (Models.loaded(Models.BIREFNET)) "" else "BiRefNet, ~5 s")
         // one big model in memory at a time: NPU programs (UNet ~1.7 GB) and the text encoder go first
-        Models.releaseWhere { it != Models.BIREFNET && it != Models.DEPTH }
+        Models.releaseWhere { it != Models.BIREFNET && it != Models.DEPTH && it != Models.DEPTH_NPU }
         System.gc()
         android.util.Log.d("GlowJobMem", "released others | rss ${Job.rssMb()} MB")
         val s = Models.cpu(Models.BIREFNET)
@@ -107,22 +107,37 @@ object Pipeline {
         return m
     }
 
-    /** Relative depth (Depth Anything V2 Small, CPU), 0..1, larger = closer. */
+    /** Relative depth (Depth Anything V2 Small: NPU, else CPU), 0..1, larger = closer. */
     fun depthFor(key: String, img: Bitmap): FImg {
         depths[key]?.let { return it }
-        Job.report("Estimating depth", detail = "Depth Anything V2")
-        val s = Models.cpu(Models.DEPTH)
-        val k = 518f / max(img.width, img.height)
-        val dw = max(14, (img.width * k / 14).roundToInt() * 14); val dh = max(14, (img.height * k / 14).roundToInt() * 14)
+        if (!Models.cpuMode && !Models.loaded(Models.DEPTH_NPU) && !Models.compiled(Models.DEPTH_NPU))
+            Job.report("Estimating depth", detail = "preparing it for the NPU, first time only (~1 min)")
+        val npu = Models.depthNpu()
+        Job.report("Estimating depth", detail = "Depth Anything V2 · ${if (npu != null) "NPU" else "CPU"}")
+        val s = npu ?: Models.cpu(Models.DEPTH)
+        val S = Models.DEPTH_SIDE
+        val k = S.toFloat() / max(img.width, img.height)
+        // NPU: fixed 518x518, long side fits, the short one is padded with edge pixels (cropped off after).
+        // CPU: any size, long side 518, both sides multiples of 14.
+        val dw = if (npu != null) min(S, max(1, (img.width * k).roundToInt())) else max(14, (img.width * k / 14).roundToInt() * 14)
+        val dh = if (npu != null) min(S, max(1, (img.height * k).roundToInt())) else max(14, (img.height * k / 14).roundToInt() * 14)
+        val iw = if (npu != null) S else dw; val ih = if (npu != null) S else dh
+        val left = (iw - dw) / 2; val top = (ih - dh) / 2
         val x = FImg.fromBitmap(img.scaledTo(dw, dh))
         val mean = floatArrayOf(0.485f, 0.456f, 0.406f); val std = floatArrayOf(0.229f, 0.224f, 0.225f)
-        val plane = dw * dh
+        val plane = iw * ih
         val chw = FloatArray(3 * plane)
-        for (i in 0 until plane) for (c in 0..2) chw[c * plane + i] = (x.d[i * 3 + c] / 255f - mean[c]) / std[c]
-        val t = Models.f32(chw, 1, 3, dh.toLong(), dw.toLong())
-        val d = try {
-            s.run(mapOf("pixel_values" to t)).use { Models.floats(it.get(0) as ai.onnxruntime.OnnxTensor) }
-        } finally { t.close() }
+        for (yy in 0 until ih) {
+            val sy = (yy - top).coerceIn(0, dh - 1)
+            for (xx in 0 until iw) {
+                val si = sy * dw + (xx - left).coerceIn(0, dw - 1)
+                val o = yy * iw + xx
+                for (c in 0..2) chw[c * plane + o] = (x.d[si * 3 + c] / 255f - mean[c]) / std[c]
+            }
+        }
+        val full = Models.run(s, mapOf("pixel_values" to (chw to longArrayOf(1, 3, ih.toLong(), iw.toLong()))))
+        val d = FloatArray(dw * dh)
+        for (yy in 0 until dh) System.arraycopy(full, (yy + top) * iw + left, d, yy * dw, dw)
         val lo = d.min(); val hi = d.max()
         for (i in d.indices) d[i] = (d[i] - lo) / (hi - lo + 1e-6f)
         val r = FImg(dw, dh, 1, d)

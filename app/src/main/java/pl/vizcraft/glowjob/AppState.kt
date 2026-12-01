@@ -103,7 +103,7 @@ private val CPU_ITEMS: List<SetupItem> = listOf(
 
 private val NPU_ITEMS: List<SetupItem> = buildList {
     add(SetupItem("Cut-out (BiRefNet, CPU)", Models.BIREFNET, false))
-    add(SetupItem("Depth (Depth Anything V2, CPU)", Models.DEPTH, false))
+    add(SetupItem("Depth (Depth Anything V2, NPU)", Models.DEPTH, false))
     add(SetupItem("Text encoder (CLIP, CPU)", Models.TEXT, false))
     add(SetupItem("Tokenizer", Models.VOCAB, false)); add(SetupItem("Tokenizer", Models.MERGES, false))
     add(SetupItem("Upscaler (Real-ESRGAN, NPU)", Models.ESRGAN, true))
