@@ -77,6 +77,8 @@ val STAGES: Map<Mode, Map<String, Pair<Float, Float>>> = mapOf(
         "Cutting out subject" to (0.08f to 0.3f), "Upscaling" to (0.3f to 0.92f), "Scaling mask" to (0.92f to 0.95f),
         "Saving" to (0.95f to 1f)),
     Mode.ENHANCE to mapOf("Reading image" to (0f to 0.03f), "Upscaling" to (0.03f to 0.95f), "Saving" to (0.95f to 1f)),
+    Mode.ERASE to mapOf("Reading image" to (0f to 0.05f), "Loading eraser model" to (0.05f to 0.15f),
+        "Erasing" to (0.15f to 0.95f), "Saving" to (0.95f to 1f)),
 )
 
 /** One line of the setup screen: a model file and, for NPU models, its compiled program. */
@@ -94,6 +96,7 @@ private val CPU_ITEMS: List<SetupItem> = listOf(
     SetupItem("IC-Light (CPU, int8)", Models.UNET_CPU, false),
     SetupItem("IC-Light (CPU, int8)", Models.VAE_ENC_CPU, false),
     SetupItem("IC-Light (CPU, int8)", Models.VAE_DEC_CPU, false),
+    SetupItem("Object eraser (MI-GAN, CPU)", Eraser.MODEL, false, optional = true),
 )
 
 private val NPU_ITEMS: List<SetupItem> = buildList {
@@ -102,6 +105,7 @@ private val NPU_ITEMS: List<SetupItem> = buildList {
     add(SetupItem("Text encoder (CLIP, CPU)", Models.TEXT, false))
     add(SetupItem("Tokenizer", Models.VOCAB, false)); add(SetupItem("Tokenizer", Models.MERGES, false))
     add(SetupItem("Upscaler (Real-ESRGAN, NPU)", Models.ESRGAN, true))
+    add(SetupItem("Object eraser (MI-GAN, NPU)", Eraser.MODEL, true, optional = true))
     for (c in Models.CANVASES) {
         val opt = c.batch == 1
         val g = "IC-Light ${c.label}" + if (opt) " (Detail 768, optional)" else " (Detail 512)"
@@ -241,12 +245,19 @@ class AppState(app: Application) : AndroidViewModel(app) {
         mode = mode, prompt = composePrompt(), negative = negative, lightDir = lightDir, steps = steps, cfg = cfg,
         maxSide = detail, scale = scale, lightStrength = strength, seed = seedOverride, softness = softness,
         lightColour = lightColour, bgImage = if (mode.usesBackground) bgPic else null, subjectLight = subjectLight,
-        maxOutput = maxOutput,
+        maxOutput = maxOutput, strokes = if (mode == Mode.ERASE) strokes.toList() else emptyList(),
     )
 
     // ----------------------------------------------------------------------- input
+    // --- object eraser: brush strokes on the current photo
+    val strokes = mutableStateListOf<Stroke>()
+    var brush by mutableStateOf(0.03f)   // radius, share of the photo's long side
+    var unpaint by mutableStateOf(false)   // brush takes paint away instead
+    val canErase get() = strokes.any { it.paint }
+
     fun openPhoto(uri: Uri) {
         input = uri
+        strokes.clear()
         inputName = Pipeline.displayName(ctx, uri)
         result = null; resultUri = null; resultLabel = ""; previews.clear(); live = false
         viewModelScope.launch(Dispatchers.IO) {

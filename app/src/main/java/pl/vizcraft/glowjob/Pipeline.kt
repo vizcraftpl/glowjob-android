@@ -18,7 +18,8 @@ enum class Mode(val key: String, val label: String, val desc: String, val suffix
     RELIGHT_BG("relight_bg", "Relight + new background", "Generated scene, subject relit to match it", "_relit_newbg"),
     REMOVE_BG("remove_bg", "Remove background", "Transparent PNG cut-out", "_cutout"),
     REMOVE_BG_UP("remove_bg_up", "Remove background + upscale", "Transparent PNG, upscaled on the NPU", "_cutout_up"),
-    ENHANCE("enhance", "Upscale only", "Real-ESRGAN on the NPU", "_enhanced");
+    ENHANCE("enhance", "Upscale only", "Real-ESRGAN on the NPU", "_enhanced"),
+    ERASE("erase", "Object eraser", "Paint over things you don't want; the AI fills the gap", "_erased");
 
     val lighting get() = this == RELIGHT || this == NEW_BG || this == RELIGHT_BG
     val usesBackground get() = this == NEW_BG || this == RELIGHT_BG
@@ -41,6 +42,7 @@ data class Params(
     val bgImage: Uri? = null,
     val subjectLight: String = "virtual",
     val maxOutput: Int = 4096,
+    val strokes: List<Stroke> = emptyList(),   // Object eraser: what to remove
 )
 
 class Output(val bitmap: Bitmap, val transparent: Boolean)
@@ -227,6 +229,10 @@ object Pipeline {
         val orig = load(ctx, input, p.maxOutput)
         val alpha = FImg.alphaOf(orig)
         val key = inputKey(input, orig)
+        if (p.mode == Mode.ERASE) {   // transparent photos stay transparent
+            val out = Eraser.erase(orig, p.strokes)
+            return if (alpha != null) Output(Compositing.withAlpha(out, alpha), true) else Output(out, false)
+        }
         if (p.mode == Mode.ENHANCE) {
             val up = upscale(orig, max(2, p.scale))
             return if (alpha != null) Output(Compositing.withAlpha(up, alpha), true) else Output(up, false)
