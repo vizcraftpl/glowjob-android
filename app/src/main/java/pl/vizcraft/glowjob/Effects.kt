@@ -287,7 +287,9 @@ object Effects {
             val band = FloatArray((min(h, row + reach + 1) - max(0, row - reach)) * w)
             System.arraycopy(depth, max(0, row - reach) * w, band, 0, band.size)
             band.sort()
-            fd = band[band.size / 2]
+            // focus on the nearer content in the band (a subject in front of a wall), not on the wall behind it
+            val pos = 0.7f * (band.size - 1); val lo = pos.toInt(); val hi = min(lo + 1, band.size - 1)
+            fd = band[lo] + (band[hi] - band[lo]) * (pos - lo)
             val all = depth.copyOf().also { it.sort() }
             val q = { f: Float -> all[(f * (all.size - 1)).toInt()] }
             spread = max(0.06f, (q(0.95f) - q(0.05f)) * 0.45f)
