@@ -84,6 +84,10 @@ val STAGES: Map<Mode, Map<String, Pair<Float, Float>>> = mapOf(
         "Saving" to (0.95f to 1f)),
     Mode.MOTION to mapOf("Reading image" to (0f to 0.05f), "Loading cut-out model" to (0.05f to 0.12f),
         "Cutting out subject" to (0.12f to 0.55f), "Motion blur" to (0.55f to 0.95f), "Saving" to (0.95f to 1f)),
+    Mode.COLOUR_POP to mapOf("Reading image" to (0f to 0.05f), "Loading cut-out model" to (0.05f to 0.15f),
+        "Cutting out subject" to (0.15f to 0.8f), "Colour pop" to (0.8f to 0.95f), "Saving" to (0.95f to 1f)),
+    Mode.TILT_SHIFT to mapOf("Reading image" to (0f to 0.05f), "Estimating depth" to (0.05f to 0.3f),
+        "Tilt-shift blur" to (0.3f to 0.95f), "Saving" to (0.95f to 1f)),
     Mode.DENOISE to mapOf("Reading image" to (0f to 0.03f), "Denoising" to (0.03f to 0.95f), "Saving" to (0.95f to 1f)),
     Mode.LOWLIGHT to mapOf("Reading image" to (0f to 0.03f), "Brightening" to (0.03f to 0.1f),
         "Denoising" to (0.1f to 0.95f), "Saving" to (0.95f to 1f)),
@@ -166,6 +170,7 @@ class AppState(app: Application) : AndroidViewModel(app) {
     var bokeh by mutableStateOf(0.5f)
     var motionAngle by mutableStateOf(0f)
     var motionStyle by mutableStateOf("pan")
+    var tiltFocus by mutableStateOf(0.6f)
 
     // --- job state
     var running by mutableStateOf(false)
@@ -264,7 +269,7 @@ class AppState(app: Application) : AndroidViewModel(app) {
         maxSide = detail, scale = scale, lightStrength = strength, seed = seedOverride, softness = softness,
         lightColour = lightColour, bgImage = if (mode.usesBackground) bgPic else null, subjectLight = subjectLight,
         maxOutput = maxOutput, effectStrength = effectStrength, bokeh = bokeh, motionAngle = motionAngle,
-        motionStyle = motionStyle, strokes = if (mode == Mode.ERASE) strokes.toList() else emptyList(),
+        motionStyle = motionStyle, tiltFocus = tiltFocus, strokes = if (mode == Mode.ERASE) strokes.toList() else emptyList(),
     )
 
     // ----------------------------------------------------------------------- input

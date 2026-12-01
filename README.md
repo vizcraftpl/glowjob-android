@@ -10,6 +10,8 @@ Snapdragon NPU where GlowJob has programs for the chip, on the CPU everywhere el
 - **Upscale** – Real-ESRGAN, 2× or 4×.
 - **Portrait** – background lens blur that grows with distance, round bokeh, subject sharp.
 - **Motion blur** – panning streaks (any direction) or a zoom burst behind a sharp subject.
+- **Colour pop** – subject stays in colour, the background turns black-and-white.
+- **Tilt-shift** – miniature-world look: a sharp band, blur above and below that follows depth.
 
 How to use the app: **[User guide](docs/USER_GUIDE.md)**.
 

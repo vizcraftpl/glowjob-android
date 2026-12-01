@@ -21,13 +21,16 @@ enum class Mode(val key: String, val label: String, val desc: String, val suffix
     ENHANCE("enhance", "Upscale only", "Real-ESRGAN on the NPU", "_enhanced"),
     PORTRAIT("portrait", "Portrait", "Lens blur that grows with distance, round bokeh, subject sharp", "_portrait"),
     MOTION("motion", "Motion blur", "Panning streaks or a zoom burst behind a sharp subject", "_motion"),
+    COLOUR_POP("colourpop", "Colour pop", "Subject stays in colour, the background turns black-and-white", "_colourpop"),
+    TILT_SHIFT("tiltshift", "Tilt-shift", "Miniature look: sharp band, blur above and below that follows depth", "_tiltshift"),
     DENOISE("denoise", "Denoise", "Removes camera noise (NAFNet on the NPU)", "_denoised"),
     LOWLIGHT("lowlight", "Low-light fix", "Brightens a dark photo, then removes the noise that brings out", "_brightened"),
     ERASE("erase", "Object eraser", "Paint over things you don't want; the AI fills the gap", "_erased");
 
     val lighting get() = this == RELIGHT || this == NEW_BG || this == RELIGHT_BG
     val usesBackground get() = this == NEW_BG || this == RELIGHT_BG
-    val effect get() = this == PORTRAIT || this == MOTION
+    val effect get() = this == PORTRAIT || this == MOTION || this == COLOUR_POP || this == TILT_SHIFT
+    val needsMask get() = this != TILT_SHIFT   // of the cut-out modes: Tilt-shift needs depth only
     val usesUpscale get() = this == NEW_BG || this == RELIGHT_BG || this == ENHANCE || this == REMOVE_BG_UP
     val restore get() = this == DENOISE || this == LOWLIGHT
 }
@@ -53,6 +56,7 @@ data class Params(
     val bokeh: Float = 0.5f,
     val motionAngle: Float = 0f,
     val motionStyle: String = "pan",
+    val tiltFocus: Float = 0.6f,
 )
 
 class Output(val bitmap: Bitmap, val transparent: Boolean)
@@ -276,15 +280,27 @@ object Pipeline {
     }
 
     // ----------------------------------------------------------------------- camera effects
-    private fun renderEffect(key: String, orig: Bitmap, mask: FImg, p: Params): Bitmap =
-        if (p.mode == Mode.PORTRAIT) {
+    /** mask is null only for Tilt-shift (no cut-out). */
+    private fun renderEffect(key: String, orig: Bitmap, mask: FImg?, p: Params): Bitmap = when (p.mode) {
+        Mode.PORTRAIT -> {
             val depth = depthFor(key, orig)
             Job.report("Lens blur", detail = "portrait")
-            Effects.portrait(orig, mask, depth, p.effectStrength, p.bokeh)
-        } else {
-            Job.report("Motion blur", detail = p.motionStyle)
-            Effects.motion(orig, mask, p.effectStrength, p.motionAngle, p.motionStyle)
+            Effects.portrait(orig, mask!!, depth, p.effectStrength, p.bokeh)
         }
+        Mode.TILT_SHIFT -> {
+            val depth = depthFor(key, orig)
+            Job.report("Tilt-shift blur", detail = "miniature")
+            Effects.tiltShift(orig, depth, p.effectStrength, p.tiltFocus)
+        }
+        Mode.COLOUR_POP -> {
+            Job.report("Colour pop")
+            Effects.colourPop(orig, mask!!, p.effectStrength)
+        }
+        else -> {
+            Job.report("Motion blur", detail = p.motionStyle)
+            Effects.motion(orig, mask!!, p.effectStrength, p.motionAngle, p.motionStyle)
+        }
+    }
 
     private fun inputKey(uri: Uri, b: Bitmap) = "$uri@${b.width}x${b.height}"
 
@@ -306,6 +322,7 @@ object Pipeline {
             val out = if (p.mode == Mode.DENOISE) Restore.denoise(orig) else Restore.lowlight(orig)
             return if (alpha != null) Output(Compositing.withAlpha(out, alpha), true) else Output(out, false)
         }
+        if (!p.mode.needsMask) return Output(renderEffect(key, orig, null, p), false)
         val mask = alpha?.let { val (mw, mh) = Compositing.workSize(orig.width, orig.height); it.resize(mw, mh) }
             ?: maskFor(key, orig)
         if (alpha != null) Job.log("Using the photo's own transparency as the subject mask")
@@ -316,7 +333,7 @@ object Pipeline {
                 Job.report("Scaling mask")
                 Output(Compositing.withAlpha(up, mask), true)
             }
-            Mode.PORTRAIT, Mode.MOTION -> Output(renderEffect(key, orig, mask, p), false)
+            Mode.PORTRAIT, Mode.MOTION, Mode.COLOUR_POP -> Output(renderEffect(key, orig, mask, p), false)
             else -> {
                 val img = renderLighting(ctx, key, orig, mask, p, p.steps, upscaleBg = true)
                 if (p.mode == Mode.RELIGHT && alpha != null) Output(Compositing.withAlpha(img, mask), true)
@@ -332,6 +349,7 @@ object Pipeline {
         val orig = load(ctx, input, 1024)
         val alpha = FImg.alphaOf(orig)
         val key = inputKey(input, orig)
+        if (!p.mode.needsMask) return listOf(renderEffect(key, orig, null, p))
         val mask = alpha?.let { val (mw, mh) = Compositing.workSize(orig.width, orig.height); it.resize(mw, mh) }
             ?: maskFor(key, orig)
         if (p.mode.effect) return listOf(renderEffect(key, orig, mask, p))
