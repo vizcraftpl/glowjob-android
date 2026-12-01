@@ -18,10 +18,13 @@ enum class Mode(val key: String, val label: String, val desc: String, val suffix
     RELIGHT_BG("relight_bg", "Relight + new background", "Generated scene, subject relit to match it", "_relit_newbg"),
     REMOVE_BG("remove_bg", "Remove background", "Transparent PNG cut-out", "_cutout"),
     REMOVE_BG_UP("remove_bg_up", "Remove background + upscale", "Transparent PNG, upscaled on the NPU", "_cutout_up"),
-    ENHANCE("enhance", "Upscale only", "Real-ESRGAN on the NPU", "_enhanced");
+    ENHANCE("enhance", "Upscale only", "Real-ESRGAN on the NPU", "_enhanced"),
+    PORTRAIT("portrait", "Portrait", "Lens blur that grows with distance, round bokeh, subject sharp", "_portrait"),
+    MOTION("motion", "Motion blur", "Panning streaks or a zoom burst behind a sharp subject", "_motion");
 
     val lighting get() = this == RELIGHT || this == NEW_BG || this == RELIGHT_BG
     val usesBackground get() = this == NEW_BG || this == RELIGHT_BG
+    val effect get() = this == PORTRAIT || this == MOTION
     val usesUpscale get() = this == NEW_BG || this == RELIGHT_BG || this == ENHANCE || this == REMOVE_BG_UP
 }
 
@@ -41,6 +44,10 @@ data class Params(
     val bgImage: Uri? = null,
     val subjectLight: String = "virtual",
     val maxOutput: Int = 4096,
+    val effectStrength: Float = 0.6f,
+    val bokeh: Float = 0.5f,
+    val motionAngle: Float = 0f,
+    val motionStyle: String = "pan",
 )
 
 class Output(val bitmap: Bitmap, val transparent: Boolean)
@@ -219,6 +226,17 @@ object Pipeline {
         return Compositing.compositeClean(subject, orig, bg, mask, cleanPlate = true)
     }
 
+    // ----------------------------------------------------------------------- camera effects
+    private fun renderEffect(key: String, orig: Bitmap, mask: FImg, p: Params): Bitmap =
+        if (p.mode == Mode.PORTRAIT) {
+            val depth = depthFor(key, orig)
+            Job.report("Lens blur", detail = "portrait")
+            Effects.portrait(orig, mask, depth, p.effectStrength, p.bokeh)
+        } else {
+            Job.report("Motion blur", detail = p.motionStyle)
+            Effects.motion(orig, mask, p.effectStrength, p.motionAngle, p.motionStyle)
+        }
+
     private fun inputKey(uri: Uri, b: Bitmap) = "$uri@${b.width}x${b.height}"
 
     /** Runs one photo through the chosen mode. */
@@ -241,6 +259,7 @@ object Pipeline {
                 Job.report("Scaling mask")
                 Output(Compositing.withAlpha(up, mask), true)
             }
+            Mode.PORTRAIT, Mode.MOTION -> Output(renderEffect(key, orig, mask, p), false)
             else -> {
                 val img = renderLighting(ctx, key, orig, mask, p, p.steps, upscaleBg = true)
                 if (p.mode == Mode.RELIGHT && alpha != null) Output(Compositing.withAlpha(img, mask), true)
@@ -249,7 +268,7 @@ object Pipeline {
         }
     }
 
-    /** Fast look-ahead for the lighting modes on a <= 1024 px copy. Relight and own-picture modes are
+    /** Fast look-ahead for the lighting and effect modes on a <= 1024 px copy. Relight and own-picture modes are
      *  deterministic, so they render one image; generated backgrounds use one image per seed (10 steps). */
     fun previews(ctx: Context, input: Uri, p: Params, seeds: List<Long>): List<Bitmap> {
         Job.report("Reading image")
@@ -258,6 +277,7 @@ object Pipeline {
         val key = inputKey(input, orig)
         val mask = alpha?.let { val (mw, mh) = Compositing.workSize(orig.width, orig.height); it.resize(mw, mh) }
             ?: maskFor(key, orig)
+        if (p.mode.effect) return listOf(renderEffect(key, orig, mask, p))
         val list = if (p.mode == Mode.RELIGHT || p.bgImage != null) seeds.take(1) else seeds
         return list.mapIndexed { i, seed ->
             Job.report("Preview", i, list.size, "variation $seed")
