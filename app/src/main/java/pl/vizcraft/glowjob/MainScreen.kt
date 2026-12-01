@@ -247,6 +247,8 @@ private val MODE_CARD = mapOf(
     Mode.ENHANCE to ("Upscale" to "2-4× bigger, sharper"),
     Mode.PORTRAIT to ("Portrait" to "Blurred background"),
     Mode.MOTION to ("Motion blur" to "Pan or zoom burst"),
+    Mode.DENOISE to ("Denoise" to "Clean, grain-free photo"),
+    Mode.LOWLIGHT to ("Low-light fix" to "Brighter, still clean"),
 )
 
 @Composable

@@ -82,6 +82,9 @@ val STAGES: Map<Mode, Map<String, Pair<Float, Float>>> = mapOf(
         "Saving" to (0.95f to 1f)),
     Mode.MOTION to mapOf("Reading image" to (0f to 0.05f), "Loading cut-out model" to (0.05f to 0.12f),
         "Cutting out subject" to (0.12f to 0.55f), "Motion blur" to (0.55f to 0.95f), "Saving" to (0.95f to 1f)),
+    Mode.DENOISE to mapOf("Reading image" to (0f to 0.03f), "Denoising" to (0.03f to 0.95f), "Saving" to (0.95f to 1f)),
+    Mode.LOWLIGHT to mapOf("Reading image" to (0f to 0.03f), "Brightening" to (0.03f to 0.1f),
+        "Denoising" to (0.1f to 0.95f), "Saving" to (0.95f to 1f)),
 )
 
 /** One line of the setup screen: a model file and, for NPU models, its compiled program. */
@@ -96,6 +99,8 @@ private val CPU_ITEMS: List<SetupItem> = listOf(
     SetupItem("Text encoder (CLIP, CPU)", Models.TEXT, false),
     SetupItem("Tokenizer", Models.VOCAB, false), SetupItem("Tokenizer", Models.MERGES, false),
     SetupItem("Upscaler (Real-ESRGAN, CPU)", Models.ESRGAN_CPU, false),
+    SetupItem("Denoise (NAFNet, CPU)", Models.DENOISE_CPU, false, optional = true),
+    SetupItem("Low-light fix (CPU)", Models.LOWLIGHT_CPU, false, optional = true),
     SetupItem("IC-Light (CPU, int8)", Models.UNET_CPU, false),
     SetupItem("IC-Light (CPU, int8)", Models.VAE_ENC_CPU, false),
     SetupItem("IC-Light (CPU, int8)", Models.VAE_DEC_CPU, false),
@@ -107,6 +112,8 @@ private val NPU_ITEMS: List<SetupItem> = buildList {
     add(SetupItem("Text encoder (CLIP, CPU)", Models.TEXT, false))
     add(SetupItem("Tokenizer", Models.VOCAB, false)); add(SetupItem("Tokenizer", Models.MERGES, false))
     add(SetupItem("Upscaler (Real-ESRGAN, NPU)", Models.ESRGAN, true))
+    add(SetupItem("Denoise (NAFNet, NPU)", Models.DENOISE, true, optional = true))
+    add(SetupItem("Low-light fix (NPU)", Models.LOWLIGHT, true, optional = true))
     for (c in Models.CANVASES) {
         val opt = c.batch == 1
         val g = "IC-Light ${c.label}" + if (opt) " (Detail 768, optional)" else " (Detail 512)"
