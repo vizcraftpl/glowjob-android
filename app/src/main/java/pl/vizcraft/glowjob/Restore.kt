@@ -7,8 +7,11 @@ import kotlin.math.min
 /** Denoise (NAFNet-SIDD) and Low-light fix (SGZ curves, then Denoise). Same maths as the PC app's restore.py.
  *  NPU programs (npu/<SoC>/restore_npu/) where the phone has them, else the CPU models. */
 object Restore {
-    const val TILE = 256
-    private const val PAD = 24
+    const val TILE = 256          // low-light curve net input
+    // 1024 px denoise tiles: smaller ones give colour blotches on dark fine texture (NAFNet's channel attention
+    // averages over each tile); more overlap doesn't help, bigger tiles do
+    const val DENOISE_TILE = 1024
+    private const val PAD = 96
     private const val CURVE_STEPS = 8
 
     /** Session for "denoise" or "lowlight": the NPU program, else the CPU model. */
@@ -25,10 +28,10 @@ object Restore {
     fun denoiseAvailable() = Models.compiled(Models.DENOISE) || Models.file(Models.DENOISE_CPU).exists()
     fun lowlightAvailable() = Models.compiled(Models.LOWLIGHT) || Models.file(Models.LOWLIGHT_CPU).exists()
 
-    /** RGB 0..1, planar per pixel (HWC) -> denoised, blended with the input by [strength]. 256 px tiles, feathered. */
+    /** RGB 0..1 (HWC) -> denoised, blended with the input by [strength]. 1024 px tiles, feathered. */
     fun denoise(img: FImg, strength: Float = 1f): FImg {
         val (s, dev) = session(Models.DENOISE, Models.DENOISE_CPU)
-        val w = img.w; val h = img.h; val t = TILE; val step = t - 2 * PAD
+        val w = img.w; val h = img.h; val t = DENOISE_TILE; val step = t - 2 * PAD
         val ph = max(t, (h - 2 * PAD + step - 1) / step * step + 2 * PAD)
         val pw = max(t, (w - 2 * PAD + step - 1) / step * step + 2 * PAD)
         val acc = FloatArray(ph * pw * 3); val wsum = FloatArray(ph * pw)

@@ -44,8 +44,8 @@ object Models {
     const val ESRGAN_CPU = "cpu/realesrgan_x4_256.onnx"
     const val ESRGAN_TILE = 256
     // Denoise / Low-light fix (export_restore_models.py, compile_restore.py in the PC repo)
-    const val DENOISE = "restore_npu/nafnet_denoise_256.onnx"        // NPU program: npu/<SoC>/restore_npu/
-    const val DENOISE_CPU = "cpu/restore/nafnet_denoise_256.onnx"
+    const val DENOISE = "restore_npu/nafnet_denoise_1024.onnx"       // NPU program: npu/<SoC>/restore_npu/
+    const val DENOISE_CPU = "cpu/restore/nafnet_denoise_1024.onnx"
     const val LOWLIGHT = "restore_npu/lowlight_curves_256.onnx"      // NPU program
     const val LOWLIGHT_CPU = "restore/lowlight_curves_256.onnx"      // tiny, shared by every phone
 
