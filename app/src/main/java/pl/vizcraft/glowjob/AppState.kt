@@ -77,6 +77,11 @@ val STAGES: Map<Mode, Map<String, Pair<Float, Float>>> = mapOf(
         "Cutting out subject" to (0.08f to 0.3f), "Upscaling" to (0.3f to 0.92f), "Scaling mask" to (0.92f to 0.95f),
         "Saving" to (0.95f to 1f)),
     Mode.ENHANCE to mapOf("Reading image" to (0f to 0.03f), "Upscaling" to (0.03f to 0.95f), "Saving" to (0.95f to 1f)),
+    Mode.PORTRAIT to mapOf("Reading image" to (0f to 0.05f), "Loading cut-out model" to (0.05f to 0.12f),
+        "Cutting out subject" to (0.12f to 0.5f), "Estimating depth" to (0.5f to 0.6f), "Lens blur" to (0.6f to 0.95f),
+        "Saving" to (0.95f to 1f)),
+    Mode.MOTION to mapOf("Reading image" to (0f to 0.05f), "Loading cut-out model" to (0.05f to 0.12f),
+        "Cutting out subject" to (0.12f to 0.55f), "Motion blur" to (0.55f to 0.95f), "Saving" to (0.95f to 1f)),
 )
 
 /** One line of the setup screen: a model file and, for NPU models, its compiled program. */
@@ -144,6 +149,10 @@ class AppState(app: Application) : AndroidViewModel(app) {
     var subjectLight by mutableStateOf("virtual")
     var scale by mutableStateOf(2)
     var maxOutput by mutableStateOf(4096)
+    var effectStrength by mutableStateOf(0.6f)
+    var bokeh by mutableStateOf(0.5f)
+    var motionAngle by mutableStateOf(0f)
+    var motionStyle by mutableStateOf("pan")
 
     // --- job state
     var running by mutableStateOf(false)
@@ -222,7 +231,7 @@ class AppState(app: Application) : AndroidViewModel(app) {
         })
     }
 
-    val deterministic get() = mode == Mode.RELIGHT || (mode.usesBackground && bgPic != null)
+    val deterministic get() = mode == Mode.RELIGHT || mode.effect || (mode.usesBackground && bgPic != null)
     fun lookOf(name: String) = LOOKS.firstOrNull { it.name == name }
     val lightColour get() = lookOf(look)?.c1 ?: "#ffffff"
 
@@ -241,7 +250,8 @@ class AppState(app: Application) : AndroidViewModel(app) {
         mode = mode, prompt = composePrompt(), negative = negative, lightDir = lightDir, steps = steps, cfg = cfg,
         maxSide = detail, scale = scale, lightStrength = strength, seed = seedOverride, softness = softness,
         lightColour = lightColour, bgImage = if (mode.usesBackground) bgPic else null, subjectLight = subjectLight,
-        maxOutput = maxOutput,
+        maxOutput = maxOutput, effectStrength = effectStrength, bokeh = bokeh, motionAngle = motionAngle,
+        motionStyle = motionStyle,
     )
 
     // ----------------------------------------------------------------------- input
@@ -331,7 +341,7 @@ class AppState(app: Application) : AndroidViewModel(app) {
                 if (imgs.size == 1) {
                     result = imgs[0]; resultTransparent = imgs[0].hasAlpha(); resultUri = null; showResult = true
                     live = deterministic
-                    resultLabel = if (live) "Preview · light controls update it live · Process for full size"
+                    resultLabel = if (live) "Preview · sliders update it live · Process for full size"
                                   else "Preview · variation ${seeds[0]} · fast draft · Process for full quality"
                 } else {
                     previews.addAll(imgs); previewSeeds.addAll(seeds.take(imgs.size))

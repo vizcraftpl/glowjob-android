@@ -29,6 +29,8 @@ The photo is at the top, the settings in four tabs below, the actions at the bot
 | **Cut-out** | Transparent PNG of the subject. |
 | **Cut-out + upscale** | Transparent PNG, 2–4× bigger. |
 | **Upscale** | The whole photo 2–4× bigger and sharper. |
+| **Portrait** | Background blur that grows with distance, round bokeh; subject sharp. **Effect** tab: Strength, Bokeh. |
+| **Motion blur** | Pan (streaks in one direction) or Zoom burst behind a sharp subject. **Effect** tab: Strength, Style, Direction. |
 
 ### Light
 
