@@ -21,12 +21,15 @@ enum class Mode(val key: String, val label: String, val desc: String, val suffix
     ENHANCE("enhance", "Upscale only", "Real-ESRGAN on the NPU", "_enhanced"),
     PORTRAIT("portrait", "Portrait", "Lens blur that grows with distance, round bokeh, subject sharp", "_portrait"),
     MOTION("motion", "Motion blur", "Panning streaks or a zoom burst behind a sharp subject", "_motion"),
+    DENOISE("denoise", "Denoise", "Removes camera noise (NAFNet on the NPU)", "_denoised"),
+    LOWLIGHT("lowlight", "Low-light fix", "Brightens a dark photo, then removes the noise that brings out", "_brightened"),
     ERASE("erase", "Object eraser", "Paint over things you don't want; the AI fills the gap", "_erased");
 
     val lighting get() = this == RELIGHT || this == NEW_BG || this == RELIGHT_BG
     val usesBackground get() = this == NEW_BG || this == RELIGHT_BG
     val effect get() = this == PORTRAIT || this == MOTION
     val usesUpscale get() = this == NEW_BG || this == RELIGHT_BG || this == ENHANCE || this == REMOVE_BG_UP
+    val restore get() = this == DENOISE || this == LOWLIGHT
 }
 
 data class Params(
@@ -269,6 +272,10 @@ object Pipeline {
         if (p.mode == Mode.ENHANCE) {
             val up = upscale(orig, max(2, p.scale))
             return if (alpha != null) Output(Compositing.withAlpha(up, alpha), true) else Output(up, false)
+        }
+        if (p.mode.restore) {
+            val out = if (p.mode == Mode.DENOISE) Restore.denoise(orig) else Restore.lowlight(orig)
+            return if (alpha != null) Output(Compositing.withAlpha(out, alpha), true) else Output(out, false)
         }
         val mask = alpha?.let { val (mw, mh) = Compositing.workSize(orig.width, orig.height); it.resize(mw, mh) }
             ?: maskFor(key, orig)
