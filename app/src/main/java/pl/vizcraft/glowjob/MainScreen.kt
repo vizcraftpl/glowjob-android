@@ -44,7 +44,9 @@ private val Panel = Glow.Panel
 private val Muted = Glow.Muted
 private val Dim = Glow.Dim
 
-private enum class Tab(val label: String) { MODE("Mode"), BRUSH("Brush"), LIGHT("Light"), SCENE("Scene"), OUTPUT("Output") }
+private enum class Tab(val label: String) {
+    MODE("Mode"), EFFECT("Effect"), BRUSH("Brush"), LIGHT("Light"), SCENE("Scene"), OUTPUT("Output")
+}
 
 /** Editing screen: the photo stays on screen (top), settings live in short tabs underneath. */
 @Composable
@@ -72,6 +74,7 @@ fun MainScreen(vm: AppState) {
     val tabs = Tab.entries.filter {
         when (it) {
             Tab.LIGHT -> vm.mode.lighting
+            Tab.EFFECT -> vm.mode.effect
             Tab.SCENE -> vm.mode.usesBackground
             Tab.BRUSH -> vm.mode == Mode.ERASE
             else -> true
@@ -117,6 +120,7 @@ fun MainScreen(vm: AppState) {
             .padding(horizontal = 16.dp, vertical = 10.dp)) {
             when (tab) {
                 Tab.MODE -> ModeTab(vm) { if (it == Mode.ERASE) tab = Tab.BRUSH }
+                Tab.EFFECT -> EffectTab(vm)
                 Tab.BRUSH -> BrushTab(vm)
                 Tab.LIGHT -> LightTab(vm)
                 Tab.SCENE -> SceneTab(vm) { pickBg.launch(imageOnly) }
@@ -249,6 +253,8 @@ private val MODE_CARD = mapOf(
     Mode.REMOVE_BG to ("Cut-out" to "Transparent PNG"),
     Mode.REMOVE_BG_UP to ("Cut-out + upscale" to "Transparent, 2-4× bigger"),
     Mode.ENHANCE to ("Upscale" to "2-4× bigger, sharper"),
+    Mode.PORTRAIT to ("Portrait" to "Blurred background"),
+    Mode.MOTION to ("Motion blur" to "Pan or zoom burst"),
     Mode.ERASE to ("Eraser" to "Paint over, AI fills in"),
 )
 
@@ -270,6 +276,27 @@ private fun ModeTab(vm: AppState, onPicked: (Mode) -> Unit = {}) {
             }
         }
     }
+}
+
+@Composable
+private fun EffectTab(vm: AppState) {
+    LabeledSlider("Strength", vm.effectStrength, 0f..1f) { vm.effectStrength = it; vm.onLightChanged() }
+    if (vm.mode == Mode.PORTRAIT) {
+        LabeledSlider("Bokeh", vm.bokeh, 0f..1f) { vm.bokeh = it; vm.onLightChanged() }
+        Text("Background blur grows with distance; bright spots glow into round discs.", color = Muted, fontSize = 12.sp)
+        return
+    }
+    Row(verticalAlignment = Alignment.CenterVertically) {
+        RadioButton(vm.motionStyle == "pan", { vm.motionStyle = "pan"; vm.onLightChanged() }, Modifier.size(32.dp))
+        Text("Pan", fontSize = 13.sp)
+        Spacer(Modifier.width(12.dp))
+        RadioButton(vm.motionStyle == "zoom", { vm.motionStyle = "zoom"; vm.onLightChanged() }, Modifier.size(32.dp))
+        Text("Zoom burst", fontSize = 13.sp)
+    }
+    LabeledSlider("Direction", vm.motionAngle, -90f..90f, enabled = vm.motionStyle == "pan",
+        fmt = { "${it.roundToInt()}°" }) { vm.motionAngle = it; vm.onLightChanged() }
+    Text(if (vm.motionStyle == "pan") "Panning shot: the background streaks in one direction (0° = horizontal)."
+         else "Zoom burst: streaks fly out from your subject.", color = Muted, fontSize = 12.sp)
 }
 
 @Composable
@@ -469,7 +496,7 @@ fun ActionBar(vm: AppState) {
         verticalAlignment = Alignment.CenterVertically,
         horizontalArrangement = Arrangement.spacedBy(8.dp)) {
         val has = vm.input != null && !vm.running
-        if (vm.mode.lighting) {
+        if (vm.mode.lighting || vm.mode.effect) {
             OutlinedButton(onClick = { vm.preview(1) }, enabled = has, modifier = Modifier.weight(1f),
                 contentPadding = PaddingValues(horizontal = 6.dp)) { Text("Preview") }
             if (!vm.deterministic) OutlinedButton(onClick = { vm.preview(4) }, enabled = has, modifier = Modifier.weight(1f),

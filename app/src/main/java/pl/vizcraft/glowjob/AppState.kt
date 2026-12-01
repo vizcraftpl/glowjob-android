@@ -79,6 +79,11 @@ val STAGES: Map<Mode, Map<String, Pair<Float, Float>>> = mapOf(
     Mode.ENHANCE to mapOf("Reading image" to (0f to 0.03f), "Upscaling" to (0.03f to 0.95f), "Saving" to (0.95f to 1f)),
     Mode.ERASE to mapOf("Reading image" to (0f to 0.05f), "Loading eraser model" to (0.05f to 0.15f),
         "Erasing" to (0.15f to 0.95f), "Saving" to (0.95f to 1f)),
+    Mode.PORTRAIT to mapOf("Reading image" to (0f to 0.05f), "Loading cut-out model" to (0.05f to 0.12f),
+        "Cutting out subject" to (0.12f to 0.5f), "Estimating depth" to (0.5f to 0.6f), "Lens blur" to (0.6f to 0.95f),
+        "Saving" to (0.95f to 1f)),
+    Mode.MOTION to mapOf("Reading image" to (0f to 0.05f), "Loading cut-out model" to (0.05f to 0.12f),
+        "Cutting out subject" to (0.12f to 0.55f), "Motion blur" to (0.55f to 0.95f), "Saving" to (0.95f to 1f)),
 )
 
 /** One line of the setup screen: a model file and, for NPU models, its compiled program. */
@@ -101,7 +106,7 @@ private val CPU_ITEMS: List<SetupItem> = listOf(
 
 private val NPU_ITEMS: List<SetupItem> = buildList {
     add(SetupItem("Cut-out (BiRefNet, CPU)", Models.BIREFNET, false))
-    add(SetupItem("Depth (Depth Anything V2, CPU)", Models.DEPTH, false))
+    add(SetupItem("Depth (Depth Anything V2, NPU)", Models.DEPTH, false))
     add(SetupItem("Text encoder (CLIP, CPU)", Models.TEXT, false))
     add(SetupItem("Tokenizer", Models.VOCAB, false)); add(SetupItem("Tokenizer", Models.MERGES, false))
     add(SetupItem("Upscaler (Real-ESRGAN, NPU)", Models.ESRGAN, true))
@@ -148,6 +153,10 @@ class AppState(app: Application) : AndroidViewModel(app) {
     var subjectLight by mutableStateOf("virtual")
     var scale by mutableStateOf(2)
     var maxOutput by mutableStateOf(4096)
+    var effectStrength by mutableStateOf(0.6f)
+    var bokeh by mutableStateOf(0.5f)
+    var motionAngle by mutableStateOf(0f)
+    var motionStyle by mutableStateOf("pan")
 
     // --- job state
     var running by mutableStateOf(false)
@@ -226,7 +235,7 @@ class AppState(app: Application) : AndroidViewModel(app) {
         })
     }
 
-    val deterministic get() = mode == Mode.RELIGHT || (mode.usesBackground && bgPic != null)
+    val deterministic get() = mode == Mode.RELIGHT || mode.effect || (mode.usesBackground && bgPic != null)
     fun lookOf(name: String) = LOOKS.firstOrNull { it.name == name }
     val lightColour get() = lookOf(look)?.c1 ?: "#ffffff"
 
@@ -245,7 +254,8 @@ class AppState(app: Application) : AndroidViewModel(app) {
         mode = mode, prompt = composePrompt(), negative = negative, lightDir = lightDir, steps = steps, cfg = cfg,
         maxSide = detail, scale = scale, lightStrength = strength, seed = seedOverride, softness = softness,
         lightColour = lightColour, bgImage = if (mode.usesBackground) bgPic else null, subjectLight = subjectLight,
-        maxOutput = maxOutput, strokes = if (mode == Mode.ERASE) strokes.toList() else emptyList(),
+        maxOutput = maxOutput, effectStrength = effectStrength, bokeh = bokeh, motionAngle = motionAngle,
+        motionStyle = motionStyle, strokes = if (mode == Mode.ERASE) strokes.toList() else emptyList(),
     )
 
     // ----------------------------------------------------------------------- input
@@ -342,7 +352,7 @@ class AppState(app: Application) : AndroidViewModel(app) {
                 if (imgs.size == 1) {
                     result = imgs[0]; resultTransparent = imgs[0].hasAlpha(); resultUri = null; showResult = true
                     live = deterministic
-                    resultLabel = if (live) "Preview · light controls update it live · Process for full size"
+                    resultLabel = if (live) "Preview · sliders update it live · Process for full size"
                                   else "Preview · variation ${seeds[0]} · fast draft · Process for full quality"
                 } else {
                     previews.addAll(imgs); previewSeeds.addAll(seeds.take(imgs.size))
