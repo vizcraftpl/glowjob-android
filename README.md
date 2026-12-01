@@ -8,6 +8,8 @@ Snapdragon NPU where GlowJob has programs for the chip, on the CPU everywhere el
 - **Relight + new background** – AI scene, subject relit to match it (IC-Light).
 - **Cut-out** – transparent PNG, optionally upscaled.
 - **Upscale** – Real-ESRGAN, 2× or 4×.
+- **Portrait** – background lens blur that grows with distance, round bokeh, subject sharp.
+- **Motion blur** – panning streaks (any direction) or a zoom burst behind a sharp subject.
 
 How to use the app: **[User guide](docs/USER_GUIDE.md)**.
 

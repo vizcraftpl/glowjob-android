@@ -44,7 +44,9 @@ private val Panel = Glow.Panel
 private val Muted = Glow.Muted
 private val Dim = Glow.Dim
 
-private enum class Tab(val label: String) { MODE("Mode"), LIGHT("Light"), SCENE("Scene"), OUTPUT("Output") }
+private enum class Tab(val label: String) {
+    MODE("Mode"), EFFECT("Effect"), BRUSH("Brush"), LIGHT("Light"), SCENE("Scene"), OUTPUT("Output")
+}
 
 /** Editing screen: the photo stays on screen (top), settings live in short tabs underneath. */
 @Composable
@@ -72,7 +74,9 @@ fun MainScreen(vm: AppState) {
     val tabs = Tab.entries.filter {
         when (it) {
             Tab.LIGHT -> vm.mode.lighting
+            Tab.EFFECT -> vm.mode.effect
             Tab.SCENE -> vm.mode.usesBackground
+            Tab.BRUSH -> vm.mode == Mode.ERASE
             else -> true
         }
     }
@@ -115,7 +119,9 @@ fun MainScreen(vm: AppState) {
         Column(Modifier.fillMaxWidth().height(250.dp).verticalScroll(rememberScrollState())
             .padding(horizontal = 16.dp, vertical = 10.dp)) {
             when (tab) {
-                Tab.MODE -> ModeTab(vm)
+                Tab.MODE -> ModeTab(vm) { if (it == Mode.ERASE) tab = Tab.BRUSH }
+                Tab.EFFECT -> EffectTab(vm)
+                Tab.BRUSH -> BrushTab(vm)
                 Tab.LIGHT -> LightTab(vm)
                 Tab.SCENE -> SceneTab(vm) { pickBg.launch(imageOnly) }
                 Tab.OUTPUT -> OutputTab(vm)
@@ -151,6 +157,10 @@ private fun PhotoPane(vm: AppState, modifier: Modifier, onPick: () -> Unit, onOp
                     onTap = { onOpen(shown) },
                 )
             }, contentScale = ContentScale.Fit)
+            // Object eraser: paint on the photo (not on a result, not while working)
+            if (vm.mode == Mode.ERASE && !showingResult && !vm.running && vm.original != null) {
+                BrushLayer(vm, vm.original!!, Modifier.matchParentSize())
+            }
 
             // top: which image + actions
             Row(Modifier.fillMaxWidth().padding(8.dp), verticalAlignment = Alignment.CenterVertically) {
@@ -243,10 +253,15 @@ private val MODE_CARD = mapOf(
     Mode.REMOVE_BG to ("Cut-out" to "Transparent PNG"),
     Mode.REMOVE_BG_UP to ("Cut-out + upscale" to "Transparent, 2-4× bigger"),
     Mode.ENHANCE to ("Upscale" to "2-4× bigger, sharper"),
+    Mode.PORTRAIT to ("Portrait" to "Blurred background"),
+    Mode.MOTION to ("Motion blur" to "Pan or zoom burst"),
+    Mode.ERASE to ("Eraser" to "Paint over, AI fills in"),
+    Mode.DENOISE to ("Denoise" to "Clean, grain-free photo"),
+    Mode.LOWLIGHT to ("Low-light fix" to "Brighter, still clean"),
 )
 
 @Composable
-private fun ModeTab(vm: AppState) {
+private fun ModeTab(vm: AppState, onPicked: (Mode) -> Unit = {}) {
     for (row in Mode.entries.chunked(2)) {
         Row(Modifier.fillMaxWidth().padding(bottom = 8.dp), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
             for (m in row) {
@@ -254,7 +269,7 @@ private fun ModeTab(vm: AppState) {
                 Column(Modifier.weight(1f).height(64.dp).clip(RoundedCornerShape(10.dp))
                     .background(if (sel) Glow.CardSel else Panel)
                     .then(if (sel) Modifier.border(1.5.dp, Glow.Neon, RoundedCornerShape(10.dp)) else Modifier)
-                    .clickable(enabled = !vm.running) { vm.mode = m; vm.live = false }
+                    .clickable(enabled = !vm.running) { vm.mode = m; vm.live = false; onPicked(m) }
                     .padding(horizontal = 10.dp, vertical = 6.dp)) {
                     val (title, sub) = MODE_CARD[m]!!
                     Text(title, fontSize = 13.sp, fontWeight = FontWeight.SemiBold, maxLines = 1, overflow = TextOverflow.Ellipsis)
@@ -263,6 +278,27 @@ private fun ModeTab(vm: AppState) {
             }
         }
     }
+}
+
+@Composable
+private fun EffectTab(vm: AppState) {
+    LabeledSlider("Strength", vm.effectStrength, 0f..1f) { vm.effectStrength = it; vm.onLightChanged() }
+    if (vm.mode == Mode.PORTRAIT) {
+        LabeledSlider("Bokeh", vm.bokeh, 0f..1f) { vm.bokeh = it; vm.onLightChanged() }
+        Text("Background blur grows with distance; bright spots glow into round discs.", color = Muted, fontSize = 12.sp)
+        return
+    }
+    Row(verticalAlignment = Alignment.CenterVertically) {
+        RadioButton(vm.motionStyle == "pan", { vm.motionStyle = "pan"; vm.onLightChanged() }, Modifier.size(32.dp))
+        Text("Pan", fontSize = 13.sp)
+        Spacer(Modifier.width(12.dp))
+        RadioButton(vm.motionStyle == "zoom", { vm.motionStyle = "zoom"; vm.onLightChanged() }, Modifier.size(32.dp))
+        Text("Zoom burst", fontSize = 13.sp)
+    }
+    LabeledSlider("Direction", vm.motionAngle, -90f..90f, enabled = vm.motionStyle == "pan",
+        fmt = { "${it.roundToInt()}°" }) { vm.motionAngle = it; vm.onLightChanged() }
+    Text(if (vm.motionStyle == "pan") "Panning shot: the background streaks in one direction (0° = horizontal)."
+         else "Zoom burst: streaks fly out from your subject.", color = Muted, fontSize = 12.sp)
 }
 
 @Composable
@@ -462,7 +498,7 @@ fun ActionBar(vm: AppState) {
         verticalAlignment = Alignment.CenterVertically,
         horizontalArrangement = Arrangement.spacedBy(8.dp)) {
         val has = vm.input != null && !vm.running
-        if (vm.mode.lighting) {
+        if (vm.mode.lighting || vm.mode.effect) {
             OutlinedButton(onClick = { vm.preview(1) }, enabled = has, modifier = Modifier.weight(1f),
                 contentPadding = PaddingValues(horizontal = 6.dp)) { Text("Preview") }
             if (!vm.deterministic) OutlinedButton(onClick = { vm.preview(4) }, enabled = has, modifier = Modifier.weight(1f),
@@ -470,6 +506,8 @@ fun ActionBar(vm: AppState) {
         }
         if (vm.running) Button(onClick = vm::cancel, colors = ButtonDefaults.buttonColors(containerColor = Glow.Err, contentColor = Color.White),
             modifier = Modifier.weight(1f)) { Text("✕ Cancel") }
+        else if (vm.mode == Mode.ERASE) NeonButton("Erase", enabled = has && vm.canErase, modifier = Modifier.weight(1f),
+            onClick = vm::process)
         else NeonButton("Process", enabled = has, modifier = Modifier.weight(1f), onClick = vm::process)
     }
 }

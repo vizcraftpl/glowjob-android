@@ -98,7 +98,7 @@ object Compositing {
 
     // ----------------------------------------------------------------------- full-resolution pass
     /** Calls fn(x, y, srcPixels, i) for every pixel of `w x h`, rows in parallel bands, writing into a new bitmap. */
-    private fun fullPass(w: Int, h: Int, srcs: List<Bitmap>, hasAlpha: Boolean,
+    fun fullPass(w: Int, h: Int, srcs: List<Bitmap>, hasAlpha: Boolean,
                          fn: (x: Int, y: Int, px: List<IntArray>, i: Int) -> Int): Bitmap {
         val out = Bitmap.createBitmap(w, h, Bitmap.Config.ARGB_8888)
         out.setHasAlpha(hasAlpha)
@@ -118,7 +118,7 @@ object Compositing {
         return out
     }
 
-    private fun argb(a: Int, r: Float, g: Float, b: Float): Int =
+    fun argb(a: Int, r: Float, g: Float, b: Float): Int =
         (a shl 24) or (r.roundToInt().coerceIn(0, 255) shl 16) or (g.roundToInt().coerceIn(0, 255) shl 8) or
             b.roundToInt().coerceIn(0, 255)
 

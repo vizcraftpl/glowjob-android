@@ -77,6 +77,16 @@ val STAGES: Map<Mode, Map<String, Pair<Float, Float>>> = mapOf(
         "Cutting out subject" to (0.08f to 0.3f), "Upscaling" to (0.3f to 0.92f), "Scaling mask" to (0.92f to 0.95f),
         "Saving" to (0.95f to 1f)),
     Mode.ENHANCE to mapOf("Reading image" to (0f to 0.03f), "Upscaling" to (0.03f to 0.95f), "Saving" to (0.95f to 1f)),
+    Mode.ERASE to mapOf("Reading image" to (0f to 0.05f), "Loading eraser model" to (0.05f to 0.15f),
+        "Erasing" to (0.15f to 0.95f), "Saving" to (0.95f to 1f)),
+    Mode.PORTRAIT to mapOf("Reading image" to (0f to 0.05f), "Loading cut-out model" to (0.05f to 0.12f),
+        "Cutting out subject" to (0.12f to 0.5f), "Estimating depth" to (0.5f to 0.6f), "Lens blur" to (0.6f to 0.95f),
+        "Saving" to (0.95f to 1f)),
+    Mode.MOTION to mapOf("Reading image" to (0f to 0.05f), "Loading cut-out model" to (0.05f to 0.12f),
+        "Cutting out subject" to (0.12f to 0.55f), "Motion blur" to (0.55f to 0.95f), "Saving" to (0.95f to 1f)),
+    Mode.DENOISE to mapOf("Reading image" to (0f to 0.03f), "Denoising" to (0.03f to 0.95f), "Saving" to (0.95f to 1f)),
+    Mode.LOWLIGHT to mapOf("Reading image" to (0f to 0.03f), "Brightening" to (0.03f to 0.1f),
+        "Denoising" to (0.1f to 0.95f), "Saving" to (0.95f to 1f)),
 )
 
 /** One line of the setup screen: a model file and, for NPU models, its compiled program. */
@@ -91,19 +101,25 @@ private val CPU_ITEMS: List<SetupItem> = listOf(
     SetupItem("Text encoder (CLIP, CPU)", Models.TEXT, false),
     SetupItem("Tokenizer", Models.VOCAB, false), SetupItem("Tokenizer", Models.MERGES, false),
     SetupItem("Upscaler (Real-ESRGAN, CPU)", Models.ESRGAN_CPU, false),
+    SetupItem("Denoise (NAFNet, CPU)", Models.DENOISE_CPU, false, optional = true),
+    SetupItem("Low-light fix (CPU)", Models.LOWLIGHT_CPU, false, optional = true),
     SetupItem("IC-Light (CPU, int8)", Models.UNET_CPU, false),
     SetupItem("IC-Light (CPU, int8)", Models.VAE_ENC_CPU, false),
     SetupItem("IC-Light (CPU, int8)", Models.VAE_DEC_CPU, false),
+    SetupItem("Object eraser (MI-GAN, CPU)", Eraser.MODEL, false, optional = true),
 )
 
 private val NPU_ITEMS: List<SetupItem> = buildList {
     add(SetupItem("Cut-out (BiRefNet, CPU)", Models.BIREFNET, false))
     // optional: phones whose model pack predates it keep cutting out on the CPU
     add(SetupItem("Cut-out (BiRefNet, NPU)", Models.BIREFNET_NPU, true, optional = true))
-    add(SetupItem("Depth (Depth Anything V2, CPU)", Models.DEPTH, false))
+    add(SetupItem("Depth (Depth Anything V2, NPU)", Models.DEPTH, false))
     add(SetupItem("Text encoder (CLIP, CPU)", Models.TEXT, false))
     add(SetupItem("Tokenizer", Models.VOCAB, false)); add(SetupItem("Tokenizer", Models.MERGES, false))
     add(SetupItem("Upscaler (Real-ESRGAN, NPU)", Models.ESRGAN, true))
+    add(SetupItem("Object eraser (MI-GAN, NPU)", Eraser.MODEL, true, optional = true))
+    add(SetupItem("Denoise (NAFNet, NPU)", Models.DENOISE, true, optional = true))
+    add(SetupItem("Low-light fix (NPU)", Models.LOWLIGHT, true, optional = true))
     for (c in Models.CANVASES) {
         val opt = c.batch == 1
         val g = "IC-Light ${c.label}" + if (opt) " (Detail 768, optional)" else " (Detail 512)"
@@ -146,6 +162,10 @@ class AppState(app: Application) : AndroidViewModel(app) {
     var subjectLight by mutableStateOf("virtual")
     var scale by mutableStateOf(2)
     var maxOutput by mutableStateOf(4096)
+    var effectStrength by mutableStateOf(0.6f)
+    var bokeh by mutableStateOf(0.5f)
+    var motionAngle by mutableStateOf(0f)
+    var motionStyle by mutableStateOf("pan")
 
     // --- job state
     var running by mutableStateOf(false)
@@ -224,7 +244,7 @@ class AppState(app: Application) : AndroidViewModel(app) {
         })
     }
 
-    val deterministic get() = mode == Mode.RELIGHT || (mode.usesBackground && bgPic != null)
+    val deterministic get() = mode == Mode.RELIGHT || mode.effect || (mode.usesBackground && bgPic != null)
     fun lookOf(name: String) = LOOKS.firstOrNull { it.name == name }
     val lightColour get() = lookOf(look)?.c1 ?: "#ffffff"
 
@@ -243,12 +263,20 @@ class AppState(app: Application) : AndroidViewModel(app) {
         mode = mode, prompt = composePrompt(), negative = negative, lightDir = lightDir, steps = steps, cfg = cfg,
         maxSide = detail, scale = scale, lightStrength = strength, seed = seedOverride, softness = softness,
         lightColour = lightColour, bgImage = if (mode.usesBackground) bgPic else null, subjectLight = subjectLight,
-        maxOutput = maxOutput,
+        maxOutput = maxOutput, effectStrength = effectStrength, bokeh = bokeh, motionAngle = motionAngle,
+        motionStyle = motionStyle, strokes = if (mode == Mode.ERASE) strokes.toList() else emptyList(),
     )
 
     // ----------------------------------------------------------------------- input
+    // --- object eraser: brush strokes on the current photo
+    val strokes = mutableStateListOf<Stroke>()
+    var brush by mutableStateOf(0.03f)   // radius, share of the photo's long side
+    var unpaint by mutableStateOf(false)   // brush takes paint away instead
+    val canErase get() = strokes.any { it.paint }
+
     fun openPhoto(uri: Uri) {
         input = uri
+        strokes.clear()
         inputName = Pipeline.displayName(ctx, uri)
         result = null; resultUri = null; resultLabel = ""; previews.clear(); live = false
         viewModelScope.launch(Dispatchers.IO) {
@@ -333,7 +361,7 @@ class AppState(app: Application) : AndroidViewModel(app) {
                 if (imgs.size == 1) {
                     result = imgs[0]; resultTransparent = imgs[0].hasAlpha(); resultUri = null; showResult = true
                     live = deterministic
-                    resultLabel = if (live) "Preview · light controls update it live · Process for full size"
+                    resultLabel = if (live) "Preview · sliders update it live · Process for full size"
                                   else "Preview · variation ${seeds[0]} · fast draft · Process for full quality"
                 } else {
                     previews.addAll(imgs); previewSeeds.addAll(seeds.take(imgs.size))

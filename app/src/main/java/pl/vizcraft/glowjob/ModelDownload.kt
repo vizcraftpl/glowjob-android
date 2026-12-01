@@ -86,7 +86,7 @@ object ModelSource {
     /** Pinned to one upload (commit) of huggingface.co/vizcraft/glowjob-models, so later uploads never change what an
      *  installed app version downloads. New models: upload, then put the new commit here in the next app release. */
     const val DEFAULT_URL =
-        "https://huggingface.co/vizcraft/glowjob-models/resolve/05d93492d44e69f87115e073c6ccfd6ea5f06f1e/manifest.json"
+        "https://huggingface.co/vizcraft/glowjob-models/resolve/a9e88b2ceb5e0f5f0b2f24807d327cb13796ed39/manifest.json"
     private fun prefs(ctx: Context) = ctx.getSharedPreferences("models", Context.MODE_PRIVATE)
     fun url(ctx: Context): String = try {
         File(ctx.getExternalFilesDir(null), "models_url.txt").takeIf { it.exists() }?.readText()?.trim()

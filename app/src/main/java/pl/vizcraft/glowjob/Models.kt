@@ -40,12 +40,19 @@ object Models {
      *  (program npu/<SoC>/birefnet-general-lite-npu.npu_ctx*). BIREFNET stays as the CPU fallback. */
     const val BIREFNET_NPU = "birefnet-general-lite-npu.onnx"
     const val DEPTH = "depth.onnx"
+    const val DEPTH_NPU = "depth_npu_518.onnx"                 // NPU program name (npu/<SoC>/depth_npu_518.npu_ctx*)
+    const val DEPTH_SIDE = 518                                 // its fixed input: 518x518 (37 x 14 px patches)
     const val TEXT = "text_encoder.onnx"
     const val VOCAB = "tokenizer/vocab.json"
     const val MERGES = "tokenizer/merges.txt"
     const val ESRGAN = "realesrgan_x4_256.onnx"            // NPU program name (npu/<SoC>/realesrgan_x4_256.npu_ctx*)
     const val ESRGAN_CPU = "cpu/realesrgan_x4_256.onnx"
     const val ESRGAN_TILE = 256
+    // Denoise / Low-light fix (export_restore_models.py, compile_restore.py in the PC repo)
+    const val DENOISE = "restore_npu/nafnet_denoise_1024.onnx"       // NPU program: npu/<SoC>/restore_npu/
+    const val DENOISE_CPU = "cpu/restore/nafnet_denoise_1024.onnx"
+    const val LOWLIGHT = "restore_npu/lowlight_curves_256.onnx"      // NPU program
+    const val LOWLIGHT_CPU = "restore/lowlight_curves_256.onnx"      // tiny, shared by every phone
 
     val CANVASES = listOf(Canvas(384, 512, 2), Canvas(512, 384, 2), Canvas(576, 768, 1), Canvas(768, 576, 1))
 
@@ -199,17 +206,49 @@ object Models {
         return s
     }
 
-    /** Builds the NPU program for a model and stores it next to it (EP context cache). */
-    fun compile(name: String) {
-        if (!present(name)) throw IllegalStateException("Model missing on the phone: $name")
+    /** Builds the NPU program for a model and stores it next to it (EP context cache). `src` is the model to compile
+     *  (default: `name` itself); `dims` fixes its free dimensions (the NPU needs fixed sizes). */
+    fun compile(name: String, src: String = name, dims: Map<String, Long> = emptyMap()) {
+        if (!present(src)) throw IllegalStateException("Model missing on the phone: $src")
         val so = npuOptions()
+        for ((d, v) in dims) so.setSymbolicDimensionValue(d, v)
         ctxFile(name).parentFile?.mkdirs()
         so.addConfigEntry("ep.context_enable", "1")
         so.addConfigEntry("ep.context_file_path", ctxFile(name).path)
         so.addConfigEntry("ep.context_embed_mode", "0")
         ctxFile(name).delete(); ctxBin(name).delete()
-        env.createSession(file(name).path, so).close()
+        env.createSession(file(src).path, so).close()
         if (!compiled(name)) throw IllegalStateException("Compiling $name produced no NPU program")
+    }
+
+    /** Depth Anything V2 on the NPU: a fixed 518x518 program, compiled on the phone from depth.onnx the first time
+     *  (about a minute) and kept in npu/<SoC>/. Null = use the CPU: CPU mode, or the NPU can't run it on this phone
+     *  (remembered per app version, so a failed compile isn't retried on every photo). */
+    @Synchronized
+    fun depthNpu(): OrtSession? {
+        if (cpuMode) return null
+        sessions[DEPTH_NPU]?.let { return it }
+        val failed = File(npuDir, DEPTH_NPU.removeSuffix(".onnx") + ".failed")
+        val version = try {
+            appCtx?.let { it.packageManager.getPackageInfo(it.packageName, 0).versionName } ?: ""
+        } catch (e: Exception) { "" }
+        if (failed.exists() && failed.readText().lineSequence().firstOrNull() == version) return null
+        return try {
+            if (!compiled(DEPTH_NPU)) {
+                // free dimensions of pixel_values, e.g. [batch_size, 3, height, width] -> 1, 3, 518, 518
+                val info = cpu(DEPTH).inputInfo["pixel_values"]?.info as? ai.onnxruntime.TensorInfo
+                val fixed = longArrayOf(1, 3, DEPTH_SIDE.toLong(), DEPTH_SIDE.toLong())
+                val dims = info?.dimensionNames.orEmpty().withIndex()
+                    .filter { (i, n) -> n.isNotEmpty() && i < fixed.size }.associate { (i, n) -> n to fixed[i] }
+                release(DEPTH)
+                compile(DEPTH_NPU, DEPTH, dims)
+            }
+            npuSession(DEPTH_NPU).also { failed.delete() }
+        } catch (t: Throwable) {
+            Job.log("Depth on the NPU failed, using the CPU: ${t.message}")
+            try { failed.parentFile?.mkdirs(); failed.writeText("$version\n${t.message}") } catch (e: Exception) {}
+            null
+        }
     }
 
     /** Frees a session (e.g. the UNet of another canvas). */
