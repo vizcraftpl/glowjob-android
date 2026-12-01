@@ -13,7 +13,7 @@ import kotlin.math.sin
 import kotlin.math.sqrt
 
 /** Port of effects.py: Portrait (depth lens blur with bokeh) and Motion blur (pan / zoom burst) behind a sharp
- *  subject. CPU only, no extra models: the cut-out mask and the depth map. Blurs run in linear light at a
+ *  subject, Colour pop (subject in colour, background grey) and Tilt-shift (miniature look). CPU only, no extra models: the cut-out mask and the depth map. Blurs run in linear light at a
  *  working size (<= WORK px); the full-size original is kept wherever the photo stays in focus. */
 object Effects {
     private const val WORK = 1024
@@ -175,6 +175,31 @@ object Effects {
         return Compositing.compositeClean(orig, orig, plate, mask, cleanPlate = false).also { plate.recycle() }
     }
 
+    /** Variable round-aperture blur, radius R (px) per pixel: disc blurs at radii 0 .. maxR, each pixel blended
+     *  from the two layers whose radii bracket its own. */
+    private fun lensBlur(plate: FImg, R: FloatArray, maxR: Float, bokeh: Float, stage: String): FImg {
+        val n = plate.w * plate.h
+        val src = bloom(plate, bokeh)
+        val radii = FloatArray(7) { if (it == 0) 0f else max(1.5f, maxR).pow((it - 1) / 5f) }  // 0, geomspace(1, maxR, 6)
+        val out = FImg(plate.w, plate.h, 3)
+        var prev = plate
+        for (li in 1 until radii.size) {
+            Job.report(stage, li - 1, radii.size - 1)
+            val next = discBlur(src, radii[li]).also { unbloom(it, bokeh) }
+            val r0 = radii[li - 1]; val r1 = radii[li]
+            val last = li == radii.size - 1
+            for (i in 0 until n) {
+                val r = R[i]
+                if ((r >= r0 && r < r1) || (last && r >= r1)) {
+                    val t = ((r - r0) / (r1 - r0)).coerceIn(0f, 1f)
+                    for (c in 0..2) out.d[i * 3 + c] = prev.d[i * 3 + c] * (1 - t) + next.d[i * 3 + c] * t
+                }
+            }
+            prev = next
+        }
+        return out
+    }
+
     // ----------------------------------------------------------------------- portrait
     /** Portrait-mode lens blur. strength 0..1 (aperture), bokeh 0..1 (how much bright spots glow into discs). */
     fun portrait(orig: Bitmap, mask: FImg, depth: FImg?, strength: Float, bokeh: Float): Bitmap {
@@ -197,25 +222,7 @@ object Effects {
         }
 
         Job.check()
-        val plate = cleanPlate(lin, alpha)
-        val src = bloom(plate, bokeh)
-        val radii = FloatArray(7) { if (it == 0) 0f else max(1.5f, maxR).pow((it - 1) / 5f) }  // 0, geomspace(1, maxR, 6)
-        val out = FImg(ww, wh, 3)
-        var prev = plate
-        for (li in 1 until radii.size) {
-            Job.report("Lens blur", li - 1, radii.size - 1)
-            val next = discBlur(src, radii[li]).also { unbloom(it, bokeh) }
-            val r0 = radii[li - 1]; val r1 = radii[li]
-            val last = li == radii.size - 1
-            for (i in 0 until n) {
-                val r = R[i]
-                if ((r >= r0 && r < r1) || (last && r >= r1)) {
-                    val t = ((r - r0) / (r1 - r0)).coerceIn(0f, 1f)
-                    for (c in 0..2) out.d[i * 3 + c] = prev.d[i * 3 + c] * (1 - t) + next.d[i * 3 + c] * t
-                }
-            }
-            prev = next
-        }
+        val out = lensBlur(cleanPlate(lin, alpha), R, maxR, bokeh, "Lens blur")
         val sharp = FImg(ww, wh, 1, FloatArray(n) { (1 - R[it] / 1.5f).coerceIn(0f, 1f) })
         return finish(orig, out, sharp, mask)
     }
@@ -238,5 +245,89 @@ object Effects {
         } else lineBlur(src, max(ww, wh) * (0.01f + 0.11f * k), angleDeg)
         unbloom(out, 0.35f)
         return finish(orig, out, null, mask)
+    }
+
+    // ----------------------------------------------------------------------- colour pop
+    /** (grey, dim) for a Strength: up to 0.6 the background loses its colour gradually (0.6 = fully grey), above
+     *  that it is also dimmed (up to 25 %) so the subject stands out more. */
+    fun popAmounts(strength: Float): Pair<Float, Float> {
+        val k = strength.coerceIn(0f, 1f)
+        return min(1f, k / 0.6f) to 1 - 0.25f * max(0f, (k - 0.6f) / 0.4f)
+    }
+
+    /** One pixel of Colour pop in linear light: alpha 1 = subject (kept), 0 = background (grey, dimmed). */
+    fun popPixel(lin: FloatArray, alpha: Float, grey: Float, dim: Float): FloatArray {
+        val y = Colour.lum(lin[0], lin[1], lin[2])
+        return FloatArray(3) { lin[it] * alpha + (lin[it] * (1 - grey) + y * grey) * dim * (1 - alpha) }
+    }
+
+    /** Subject in colour, background black-and-white; full resolution, mask (working size) sampled per pixel. */
+    fun colourPop(orig: Bitmap, mask: FImg, strength: Float): Bitmap {
+        val (grey, dim) = popAmounts(strength)
+        val sx = mask.w.toFloat() / orig.width; val sy = mask.h.toFloat() / orig.height
+        Job.check()
+        return Compositing.fullPass(orig.width, orig.height, listOf(orig), false) { x, y, px, i ->
+            val p = px[0][i]
+            val a = mask.sample((x + 0.5f) * sx, (y + 0.5f) * sy, 0).coerceIn(0f, 1f)
+            val lin = floatArrayOf(Colour.toLin[(p shr 16) and 255], Colour.toLin[(p shr 8) and 255], Colour.toLin[p and 255])
+            val o = popPixel(lin, a, grey, dim)
+            Compositing.argb(255, Colour.srgb(o[0]), Colour.srgb(o[1]), Colour.srgb(o[2]))
+        }
+    }
+
+    // ----------------------------------------------------------------------- tilt-shift
+    /** Blur amount 0..1 per pixel (w x h): 0 in a sharp band around focusY (0 = top, 1 = bottom), growing with the
+     *  distance from the band and, past the band, with the depth difference to what is in the band. */
+    fun tiltBlurMap(w: Int, h: Int, focusY: Float, depth: FloatArray?): FloatArray {
+        val fy = focusY.coerceIn(0f, 1f)
+        var fd = 0f; var spread = 1f
+        if (depth != null) {
+            val row = (fy * (h - 1)).toInt()
+            val reach = max(1, h / 25)
+            val band = FloatArray((min(h, row + reach + 1) - max(0, row - reach)) * w)
+            System.arraycopy(depth, max(0, row - reach) * w, band, 0, band.size)
+            band.sort()
+            // focus on the nearer content in the band (a subject in front of a wall), not on the wall behind it
+            val pos = 0.7f * (band.size - 1); val lo = pos.toInt(); val hi = min(lo + 1, band.size - 1)
+            fd = band[lo] + (band[hi] - band[lo]) * (pos - lo)
+            val all = depth.copyOf().also { it.sort() }
+            val q = { f: Float -> all[(f * (all.size - 1)).toInt()] }
+            spread = max(0.06f, (q(0.95f) - q(0.05f)) * 0.45f)
+        }
+        return FloatArray(w * h) {
+            val y = it / w
+            val off = max(0f, kotlin.math.abs((y + 0.5f) / h - fy) - 0.07f)   // distance past the band's edge
+            var v = (off / 0.38f).coerceIn(0f, 1f)
+            // the depth term only starts past the band (fully 0.1 beyond it): the band itself always stays sharp
+            if (depth != null) v = max(v, (kotlin.math.abs(depth[it] - fd) / spread).coerceIn(0f, 1f) * (off / 0.1f).coerceIn(0f, 1f))
+            v.pow(1.3f)
+        }
+    }
+
+    /** Tilt-shift miniature: sharp band at focusY (0 = top, 1 = bottom), lens blur growing away from it (and with
+     *  depth), punchier colour. strength 0..1 (blur and colour). Without a depth map: band only. No cut-out. */
+    fun tiltShift(orig: Bitmap, depth: FImg?, strength: Float, focusY: Float): Bitmap {
+        val k = strength.coerceIn(0f, 1f)
+        val (ww, wh) = Compositing.workSize(orig.width, orig.height, WORK)
+        val lin = linear(orig, ww, wh)
+        val maxR = max(ww, wh) * 0.02f * (0.2f + 1.4f * k)
+        val R = tiltBlurMap(ww, wh, focusY, depth?.resize(ww, wh)?.d).also { for (i in it.indices) it[i] *= maxR }
+        Job.check()
+        val out = lensBlur(lin, R, maxR, 0.3f, "Tilt-shift blur")
+        val bl = FImg(ww, wh, 3, FloatArray(out.d.size) { Colour.srgb(out.d[it]) })
+        val sharp = FImg(ww, wh, 1, FloatArray(ww * wh) { (1 - R[it] / 1.5f).coerceIn(0f, 1f) })
+        val sat = 1 + 0.45f * k; val con = 1 + 0.18f * k
+        val sx = ww.toFloat() / orig.width; val sy = wh.toFloat() / orig.height
+        return Compositing.fullPass(orig.width, orig.height, listOf(orig), false) { x, y, px, i ->
+            val u = (x + 0.5f) * sx; val v = (y + 0.5f) * sy
+            val s = sharp.sample(u, v, 0).coerceIn(0f, 1f)
+            val p = px[0][i]
+            val r = ((p shr 16) and 255) * s + bl.sample(u, v, 0) * (1 - s)
+            val g = ((p shr 8) and 255) * s + bl.sample(u, v, 1) * (1 - s)
+            val b = (p and 255) * s + bl.sample(u, v, 2) * (1 - s)
+            val l = Colour.lum(r, g, b)   // miniature look: richer colour, a little more contrast
+            fun tone(c: Float) = 127.5f + (l + (c - l) * sat - 127.5f) * con
+            Compositing.argb(255, tone(r), tone(g), tone(b))
+        }
     }
 }

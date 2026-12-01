@@ -31,6 +31,8 @@ The photo is at the top, the settings in four tabs below, the actions at the bot
 | **Upscale** | The whole photo 2–4× bigger and sharper. |
 | **Portrait** | Background blur that grows with distance, round bokeh; subject sharp. **Effect** tab: Strength, Bokeh. |
 | **Motion blur** | Pan (streaks in one direction) or Zoom burst behind a sharp subject. **Effect** tab: Strength, Style, Direction. |
+| **Colour pop** | Subject in colour, background black-and-white. **Effect** tab: Strength (past the middle the background also dims). |
+| **Tilt-shift** | Miniature look: sharp band, blur above and below that follows depth, richer colour. **Effect** tab: Strength, Focus (height of the sharp band). |
 | **Eraser** | Paint over things you don't want; the AI fills the gap. |
 
 ### Brush (Eraser)

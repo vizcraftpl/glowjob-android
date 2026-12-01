@@ -255,6 +255,8 @@ private val MODE_CARD = mapOf(
     Mode.ENHANCE to ("Upscale" to "2-4× bigger, sharper"),
     Mode.PORTRAIT to ("Portrait" to "Blurred background"),
     Mode.MOTION to ("Motion blur" to "Pan or zoom burst"),
+    Mode.COLOUR_POP to ("Colour pop" to "Subject in colour"),
+    Mode.TILT_SHIFT to ("Tilt-shift" to "Miniature-world look"),
     Mode.ERASE to ("Eraser" to "Paint over, AI fills in"),
     Mode.DENOISE to ("Denoise" to "Clean, grain-free photo"),
     Mode.LOWLIGHT to ("Low-light fix" to "Brighter, still clean"),
@@ -286,6 +288,17 @@ private fun EffectTab(vm: AppState) {
     if (vm.mode == Mode.PORTRAIT) {
         LabeledSlider("Bokeh", vm.bokeh, 0f..1f) { vm.bokeh = it; vm.onLightChanged() }
         Text("Background blur grows with distance; bright spots glow into round discs.", color = Muted, fontSize = 12.sp)
+        return
+    }
+    if (vm.mode == Mode.COLOUR_POP) {
+        Text("Strength: how grey the background gets; past the middle it is also dimmed.", color = Muted, fontSize = 12.sp)
+        return
+    }
+    if (vm.mode == Mode.TILT_SHIFT) {
+        LabeledSlider("Focus", vm.tiltFocus, 0f..1f, fmt = { if (it < 0.34f) "top" else if (it > 0.66f) "bottom" else "middle" }) {
+            vm.tiltFocus = it; vm.onLightChanged()
+        }
+        Text("Miniature look: a sharp band at this height, blur above and below that follows depth.", color = Muted, fontSize = 12.sp)
         return
     }
     Row(verticalAlignment = Alignment.CenterVertically) {
