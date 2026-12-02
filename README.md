@@ -23,6 +23,7 @@ GlowJob needs Android 10 or newer (64-bit). What it runs on depends on the phone
 |---|---|---|---|
 | Snapdragon 8 Gen 5 (SM8845) | Motorola Signature | NPU, under a minute | 2.8 GB |
 | Snapdragon 8 Gen 3 (SM8650) | Samsung Galaxy S24, Z Flip 6 | NPU, under a minute | 2.8 GB |
+| Snapdragon 7 Gen 4 (SM7750) | OPPO CPH2825 | NPU, int8 (Detail 512 only; cut-out on CPU) | 2.0 GB |
 | Any other chip, Android 11 or older | – | CPU, several minutes (Detail 512) | 1.9 GB |
 
 Cut-out, Relight and Upscale are quick on every phone. On a Snapdragon without NPU programs the app offers to
